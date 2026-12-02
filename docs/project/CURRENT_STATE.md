@@ -1,6 +1,14 @@
 # Current state
 
-2026-12-02 开源 SaaS 第二片：对外自托管包装（分支 `cursor/self-host-packaging-2045`，基线 `a83c5ad`，未合并、未部署）：
+2026-12-02 开源 SaaS 第三片：候选人黄金链双证据（分支 `cursor/golden-dual-evidence-85c2`，基线 `265302387444fc218d931e24dbc158f3a6c8c77d`，未合并、未部署）：
+- **源码已核对**：隔离入口仍是 `scripts/ci/verify-built-api.sh`、`scripts/ci/verify-golden-interview.mjs` 和 `apps/web/e2e/golden-interview-loop.mjs`。API 探针原来只数账本，没有读公开的 `GET /api/usage/summary`。浏览器探针在第一片已经会读本人 `/usage`。
+- **本轮改动**：API 探针补上与浏览器一致的本人用量读取：次数等于两条 `INTERVIEW_START`，种子 free 计划剩余 1 场；费用不是 `known` 时必须为 null。没有改评分、准备度或评测校准，没有新验收体系。
+- **本轮实际验证**：离线黄金合同 10 项通过。聚焦命令 `FIXTURE_BROWSER_SCOPE=golden` 第一次因本机旧 iptables-legacy `FORWARD DROP` 使 Milvus 连不上 etcd，退出码 1。清掉该主机残留后，同一条现有脚本退出码 0：Built API smoke 136/136、API 黄金探针（含用量）、浏览器黄金链（含本人用量和固定合成分 45/80/62.5）、合成 SMTP、Redis 故障、PostgreSQL 与向量恢复。证据见 [双证据记录](../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md)。
+- **远端 CI**：run `46835025837`，提交 `79fa091`，五项 success。`docker-build-test` 日志含完整隔离范围：45 行 presentation persistence、API/浏览器黄金链与本人用量、策略与 Lab 浏览器、以及恢复演练。`externalModelWork` 为 false。`lint-type-test` 结论为 success；未从该日志另抄 Jest 总数。
+- **未跑**：部署和公网。**本片没有跑真实模型质量**；没有供应商密钥，隔离网络也不访问外网。
+- **边界**：工程链退出码 0 不是学习效果，也不是商用验收。整包仍是 NOT_ACCEPTED。45/80/62.5 是合成阶段的固定输入结果。
+
+2026-12-02 开源 SaaS 第二片：对外自托管包装（已合入 `265302387444fc218d931e24dbc158f3a6c8c77d` / PR #86；实现分支 `cursor/self-host-packaging-2045`，未部署）：
 - **源码已核对**：默认编排是根目录 `docker-compose.yml`。API 容器 `NODE_ENV=production`，空的 `JWT_SECRET` 由 Compose 拒绝，空的模型密钥由 `configuration()` 拒绝。`AuthService.login` 对已验证邮箱的账号直接签发会话；注册、邮箱认领、改密和找回仍走 `AuthEmailService`。候选人 `/usage` 在 `apps/web/src/App.tsx` 与导航中。组织默认计划来自迁移 `20260929001000_organization_quotas` 的 `free`（每月 3 场面试、100 次模型调用）。`QUOTA_MONTHLY_INTERVIEW_LIMIT` 只是额外的本人上限。
 - **本轮改动**：重写 README，新增 CONTRIBUTING.md 与 SECURITY.md。`.env.example` 去掉会被当成已配置的占位密钥，并把宿主机 `DATABASE_URL` 写成完整 URL。运行手册的登录描述改为与 `AuthService.login` 一致。README 与 CONTRIBUTING 用 `test -f .env || cp .env.example .env` 复制示例环境文件，已有 `.env` 不覆盖。没有改业务代码，没有加服务，没有写审计豁免。
 - **本轮实际验证**：本机没有 Docker 引擎。安装的 Docker Compose v2.32.4 对从最终 `.env.example` 复制、只写入非空 `JWT_SECRET`、模型密钥保持为空的临时 `.env` 执行 `docker compose config --quiet` 成功。渲染出的 API 为 `NODE_ENV=production`，`DATABASE_URL` 指向 `postgres:5432`，两个模型密钥为空。空 `JWT_SECRET` 在插值阶段失败。默认服务为 postgres、redis、qdrant、milvus-etcd、milvus、migration、api、web、agent-lab。`--profile observability` 的 config 成功，secret 指向 `.local-backups/observability/`；该目录不存在，profile 没有启动。临时 `.env` 已删除。
