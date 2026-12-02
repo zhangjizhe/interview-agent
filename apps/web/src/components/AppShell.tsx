@@ -1,4 +1,4 @@
-import { BookOpen, ClipboardList, Dumbbell, Home, LogOut, Play, Settings } from 'lucide-react';
+import { BookOpen, ClipboardList, Dumbbell, Home, LogOut, PieChart, Play, Settings } from 'lucide-react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { getSession, logoutSession } from '../utils/auth';
 import { useEffect, useRef, useState } from 'react';
@@ -9,6 +9,7 @@ const navigation = [
   { to: '/practice', label: '练习', icon: Play, end: false },
   { to: '/interviews', label: '面试记录', icon: ClipboardList, end: false },
   { to: '/training', label: '训练', icon: Dumbbell, end: false },
+  { to: '/usage', label: '使用量', icon: PieChart, end: false },
 ];
 
 export function AppShell() {
@@ -45,6 +46,6 @@ export function AppShell() {
       <header className="candidate-topbar hidden h-16 items-center justify-between border-b border-slate-200 px-8 md:flex"><span className="text-xs text-slate-500">我的训练空间<span className="mx-3 text-slate-300">/</span><span className="text-slate-700">{label}</span></span><span className="studio-topbar-note">准备充分一点，表达从容一点。</span></header>
       <main ref={main} id="candidate-main" tabIndex={-1} className="candidate-main">{logoutError && <p role="alert" className="studio-notice danger">{logoutError}</p>}<Outlet/></main>
     </div>
-    <nav aria-label="候选人移动导航" className="candidate-mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white px-1 md:hidden">{navigation.map(({ to, label: text, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `flex min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[10px] font-medium ${isActive ? 'text-blue-700' : 'text-slate-500'}`}><Icon className="h-4 w-4" aria-hidden="true"/><span className="truncate">{text}</span></NavLink>)}</nav>
+    <nav aria-label="候选人移动导航" className="candidate-mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-slate-200 bg-white px-1 md:hidden">{navigation.map(({ to, label: text, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => `flex min-w-0 flex-col items-center justify-center gap-1 rounded-md text-[10px] font-medium ${isActive ? 'text-blue-700' : 'text-slate-500'}`}><Icon className="h-4 w-4" aria-hidden="true"/><span className="truncate">{text}</span></NavLink>)}</nav>
   </div>;
 }

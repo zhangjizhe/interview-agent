@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell } from './components/AppShell';
 import { HomePage } from './pages/HomePage';
+import { UsagePage } from './pages/UsagePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PreparationLayout } from './components/PreparationLayout';
 import { JobsPage } from './pages/JobsPage';
@@ -221,6 +222,7 @@ export default function App() {
               <Route path="/practice" element={<HomePage view="practice" />} />
               <Route path="/interviews" element={<HomePage view="interviews" />} />
               <Route path="/training" element={<TrainingPage />} />
+              <Route path="/usage" element={<UsagePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/prepare" element={<PreparationLayout />}>
                 <Route index element={<Navigate to="resumes" replace />} />

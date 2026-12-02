@@ -17,7 +17,7 @@
 | 知识库 | 添加能提升训练质量的岗位相关材料。 | P1 面向候选人的能力；保留现有管理能力。 |
 | 题库 | 治理题目覆盖度与质量。 | 管理员导向，保留现有路由。 |
 | 报告 | 查看已完成的评价与面试回放。 | P0，独立于面试房间。 |
-| 使用量 | 了解模型额度与估算成本。 | P0 设计，后端前置条件属于 P1。 |
+| 使用量 | 了解本人剩余练习额度、调用量和已核验费用。 | 2026-12-02 起登录后可从导航进入 `/usage`。支付和账单对账仍未做。 |
 | 资料准备 | 固定管理简历上传/已存摘要与目标岗位。 | 本机实现；真实模型上传质量待验。 |
 | 账号设置 | 独立管理账号与收起的密码修改流程。 | 本机实现，认证规则未改。 |
 
@@ -56,7 +56,7 @@
 /settings                 账号与登录安全
 ```
 
-源码核对：AuthGate 内的候选路由为 `/`、`/practice`、`/interviews`、`/training`、`/settings`、`/prepare/resumes`、`/prepare/jobs`、`/reports/:id` 与独立面试房间 `/interview/:id`。`/prepare` 重定向简历页；`/question-bank`、`/admin/mcp` 重定向首页，`/tools` 重定向账号设置。上方 `/skills`、`/knowledge`、`/usage` 是未来方向，不是当前可达页面。Lab 管理能力属于独立入口。
+源码核对（2026-12-02，`d40b3bb` 之后的使用量第一片）：AuthGate 内的候选路由为 `/`、`/practice`、`/interviews`、`/training`、`/usage`、`/settings`、`/prepare/resumes`、`/prepare/jobs`、`/reports/:id` 与独立面试房间 `/interview/:id`。`/usage` 在登录后的桌面和移动导航里。`/prepare` 重定向简历页；`/question-bank`、`/admin/mcp` 重定向首页，`/tools` 重定向账号设置。上方 `/skills`、`/knowledge` 仍是未来方向，不是当前可达页面。Lab 管理能力属于独立入口。
 
 ## P0 信息规则
 
