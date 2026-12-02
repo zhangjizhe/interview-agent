@@ -1,6 +1,6 @@
 # Thread handoff
 
-2026-12-02（分支 `cursor/practice-ui-polish-11ba`）：完成候选人练习界面第一轮视觉收口。改动文件：`apps/web/index.html`、`App.tsx`、`candidate-workflow.css`、`ChatBubble.tsx`、`HomePage.tsx`、`InterviewPage.tsx`、`ReportPage.tsx`、`TrainingPage.tsx`。Web Vitest 472/472、`tsc --noEmit`、改动文件 ESLint 通过。合成数据截图在界面预览中，不代表真实会话。未部署，未改 API / 数据库 / 密钥。整包仍 NOT_ACCEPTED。下一步若继续打磨，优先看窄屏作答房间在真实历史很长时的滚动，以及准备页与练习页在同一账号下的并排一致性；不要借视觉改动声明准备度或训练效果。
+2026-12-02（分支 `cursor/practice-ui-polish-11ba`）：Product verification run 46813802059 失败。安全门是未复核的 `cross-spawn@7.0.6`、`react-router@7.18.4`、`ws@5.2.5`，锁文件未改，不要写入豁免。Lab 浏览器失败是挂起请求与 React 提交之间的竞态，已在 `lab-builder-run-context-evidence.mjs` 等待选择框禁用后再断言。完成候选人练习界面第一轮视觉收口。改动文件：`apps/web/index.html`、`App.tsx`、`candidate-workflow.css`、`ChatBubble.tsx`、`HomePage.tsx`、`InterviewPage.tsx`、`ReportPage.tsx`、`TrainingPage.tsx`。Web Vitest 472/472、`tsc --noEmit`、改动文件 ESLint 通过。合成数据截图在界面预览中，不代表真实会话。未部署，未改 API / 数据库 / 密钥。整包仍 NOT_ACCEPTED。下一步若继续打磨，优先看窄屏作答房间在真实历史很长时的滚动，以及准备页与练习页在同一账号下的并排一致性；不要借视觉改动声明准备度或训练效果。
 
 2026-11-24（分支 `feat/security-circuit-breaker-95`）：已完成多 Agent 网关缺陷修复（`LlmGatewayChatModel` 保留纯对象 `role`、`LlmGatewayService` 400/422 不触发全局熔断、`MultiAgentService` 移除 `executor` 流式白名单防重复拼接）、`POST /api/interview/start` 租户隔离 `Idempotency-Key` 幂等加固、个人站 16 篇薄弱工程文章深度重写并发布至本机 `127.0.0.1:8787`，以及隔离 Docker + Playwright + 备份恢复演练全绿（Built API 136/136、presentation-store 45/45、golden API/browser、Lab/Auth/Policy 全部子套件、Redis 容错与 PG/Milvus/Qdrant 恢复）。**整包产品仍保持 NOT_ACCEPTED**（真实 Provider 评测、真机设备与公网部署待办）。
 
