@@ -1,5 +1,7 @@
 # Thread handoff
 
+2026-12-02（分支 `cursor/practice-ui-polish-11ba`）：完成候选人练习界面第一轮视觉收口。改动文件：`apps/web/index.html`、`App.tsx`、`candidate-workflow.css`、`ChatBubble.tsx`、`HomePage.tsx`、`InterviewPage.tsx`、`ReportPage.tsx`、`TrainingPage.tsx`。Web Vitest 472/472、`tsc --noEmit`、改动文件 ESLint 通过。合成数据截图在界面预览中，不代表真实会话。未部署，未改 API / 数据库 / 密钥。整包仍 NOT_ACCEPTED。下一步若继续打磨，优先看窄屏作答房间在真实历史很长时的滚动，以及准备页与练习页在同一账号下的并排一致性；不要借视觉改动声明准备度或训练效果。
+
 2026-11-24（分支 `feat/security-circuit-breaker-95`）：已完成多 Agent 网关缺陷修复（`LlmGatewayChatModel` 保留纯对象 `role`、`LlmGatewayService` 400/422 不触发全局熔断、`MultiAgentService` 移除 `executor` 流式白名单防重复拼接）、`POST /api/interview/start` 租户隔离 `Idempotency-Key` 幂等加固、个人站 16 篇薄弱工程文章深度重写并发布至本机 `127.0.0.1:8787`，以及隔离 Docker + Playwright + 备份恢复演练全绿（Built API 136/136、presentation-store 45/45、golden API/browser、Lab/Auth/Policy 全部子套件、Redis 容错与 PG/Milvus/Qdrant 恢复）。**整包产品仍保持 NOT_ACCEPTED**（真实 Provider 评测、真机设备与公网部署待办）。
 
 2026-11-19新增费用问题：只读核对用户报告的昨日9元，仍UNRECONCILED。Nov18有1条portfolio-evidence-guide/qwen-plus完成记录，估算0.0010108CNY；另1条LLM_CALL准入缺费用证据，不能等同已计费调用。私有账本Nov16后未更新，4项历史未知保留。当前源码及运行编译件均确认简历embedding直接调用text-embedding-v3，绕过统一账本；这不是9元归因证据。用户已确认百炼/DashScope API消费账单，已追问模型/金额/日期；无新模型调用/重跑/重启。见../acceptance/COST_RECONCILIATION_2026-11-18.md；先回答/对账，不自动扩大为实现任务。
