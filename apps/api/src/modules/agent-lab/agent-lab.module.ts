@@ -28,6 +28,7 @@ import { RunBudgetService } from './run-budget.service';
 import { ApplicationController } from './application.controller';
 import { ApplicationService } from './application.service';
 import { InterviewLabBridgeService } from './interview-lab-bridge.service';
+import { ApplicationAdapterRegistry } from './application-adapter';
 import { InferenceModule } from '../inference/inference.module';
 import { ControlledEvolutionController } from './controlled-evolution.controller';
 import { ControlledEvolutionService } from './controlled-evolution.service';
@@ -54,6 +55,7 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     SubRunService,
     RunBudgetService,
     ApplicationService,
+    ApplicationAdapterRegistry,
     InterviewLabBridgeService,
     ControlledEvolutionService,
   ],

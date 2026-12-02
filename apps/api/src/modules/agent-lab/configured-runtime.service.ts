@@ -10,6 +10,7 @@ import { TraceEventService } from './trace-event.service';
 import { collectConfiguredStream } from './configured-stream';
 import type { ChatParams } from '../llm/providers/types';
 import { assertSchema, RuntimeDefinition, RuntimeCancelledError, validateConfiguredVersion } from './configured-runtime.contract';
+import { RuntimeDeadlineExceededError, RuntimeProviderResultUnknownError } from './runtime-event';
 
 export { RuntimeCancelledError } from './configured-runtime.contract';
 @Injectable()
@@ -65,7 +66,12 @@ export class ConfiguredRuntimeService {
     const check = async () => {
       const parent = await this.prisma.run.findFirst({ where: { id: run.id } });
       if (!parent || parent.cancelRequestedAt || parent.status !== 'RUNNING' || (run.leaseOwner && parent.leaseOwner !== run.leaseOwner)) throw new RuntimeCancelledError('运行取消或租约已失效；停止后续节点');
-      if (Date.now() - started > definition.maxDurationMs) throw new ConflictException('运行时限耗尽；停止后续节点');
+      if (Date.now() - started > definition.maxDurationMs) {
+        throw new RuntimeDeadlineExceededError('运行时限耗尽；停止后续节点', evidence.length ? {
+          tokenUsage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, calls: evidence.length },
+          ...(evidence.every(item => item.status === 'available') ? { estimatedCostCny: spent } : {}),
+        } : undefined);
+      }
     };
     const invoke = async (target: any, childRun: any, message: string) => {
       await check();
@@ -132,9 +138,13 @@ export class ConfiguredRuntimeService {
       await this.trace.append(childRun.id, { type: 'model.end', output,
         tokenUsage: result.usage, estimatedCost: cost.status === 'available' ? cost.totalCny : undefined,
         metadata: { provider: result.provider, model: result.model, pricing: cost } });
-      if (Date.now() - callStarted > childDefinition.maxDurationMs) throw new ConflictException('节点时限耗尽；在途调用已记账，停止后续节点');
+      const reported = {
+        tokenUsage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, calls: evidence.length },
+        ...(evidence.every(item => item.status === 'available') ? { estimatedCostCny: spent } : {}),
+      };
+      if (Date.now() - callStarted > childDefinition.maxDurationMs) throw new RuntimeDeadlineExceededError('节点时限耗尽；在途调用已记账，停止后续节点', reported);
       if (result.finishReason === 'length') throw new ConflictException('模型输出达到Token上限，不能作为完整结果');
-      if (result.finishReason === 'error') throw new ConflictException('模型流未完整结束；保留在途费用证据，不自动重放');
+      if (result.finishReason === 'error') throw new RuntimeProviderResultUnknownError('模型流未完整结束；保留在途费用证据，不自动重放', reported);
       if (cost.status !== 'available') throw new ConflictException('调用费用未知；停止后续节点');
       assertSchema(target.outputSchema ?? { type: 'object' }, output);
       await check();

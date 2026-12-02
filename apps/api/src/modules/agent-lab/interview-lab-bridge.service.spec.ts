@@ -51,6 +51,7 @@ describe('InterviewLabBridgeService', () => {
         externalRunId: 'interview-1',
         input: expect.objectContaining({ message: '请开始第一题', position: '后端工程师' }),
       }),
+      expect.objectContaining({ applicationId: 'application-1', adapterId: 'interview-turn', requestedAdapterId: 'legacy-sse-bridge' }),
     );
     expect(prisma.applicationRun.create).toHaveBeenCalledWith({
       data: {
@@ -83,7 +84,7 @@ describe('InterviewLabBridgeService', () => {
       return { id: 'run-1', agentVersionId: dto.agentVersionId };
     });
     const result = await f.service.startTurn('user-a', interview, 'Start');
-    expect(f.runtime.startExternalRun).toHaveBeenCalledWith('user-a', 'agent-1', expect.objectContaining({ agentVersionId: 'version-1' }));
+    expect(f.runtime.startExternalRun).toHaveBeenCalledWith('user-a', 'agent-1', expect.objectContaining({ agentVersionId: 'version-1' }), expect.objectContaining({ adapterId: 'interview-turn' }));
     expect(result).toMatchObject({ agentVersionId: 'version-1', approvedPolicy: 'Approved policy', agentVersion: { id: 'version-1', version: '1.0.0' } });
     expect(f.runtime.failExternalRun).not.toHaveBeenCalled();
   });
@@ -99,7 +100,7 @@ describe('InterviewLabBridgeService', () => {
     const f = fixture();
     f.runtime.startExternalRun.mockResolvedValue({ id: 'run-1', agentVersionId: 'version-2' });
     await expect(f.service.startTurn('user-a', interview, 'Start')).rejects.toThrow('快照不一致');
-    expect(f.runtime.failExternalRun).toHaveBeenCalledWith('run-1', 'Interview Lab Run 版本与已发布策略快照不一致');
+    expect(f.runtime.failExternalRun).toHaveBeenCalledWith('run-1', 'Interview Lab Run 版本与已发布策略快照不一致', expect.objectContaining({ adapterId: 'interview-turn', kind: 'run.failed' }));
     expect(f.prisma.applicationRun.create).not.toHaveBeenCalled();
   });
 
@@ -107,6 +108,27 @@ describe('InterviewLabBridgeService', () => {
     const f = fixture();
     f.prisma.applicationRun.create.mockRejectedValue(new Error('Synthetic association unavailable'));
     await expect(f.service.startTurn('user-a', interview, 'Start')).rejects.toThrow('Synthetic association unavailable');
-    expect(f.runtime.failExternalRun).toHaveBeenCalledWith('run-1', 'Synthetic association unavailable');
+    expect(f.runtime.failExternalRun).toHaveBeenCalledWith('run-1', 'Synthetic association unavailable', expect.objectContaining({ adapterId: 'interview-turn', kind: 'run.failed' }));
+  });
+
+  it('rejects an unknown application adapter before creating a Run or writing interview state', async () => {
+    const f = fixture();
+    f.application.config = { adapter: 'untrusted-plugin' };
+    f.prisma.interview = { update: jest.fn() };
+    await expect(f.service.startTurn('user-a', interview, 'Start')).rejects.toThrow('未知应用适配器');
+    expect(f.runtime.startExternalRun).not.toHaveBeenCalled();
+    expect(f.prisma.applicationRun.create).not.toHaveBeenCalled();
+    expect(f.prisma.interview.update).not.toHaveBeenCalled();
+  });
+
+  it('records only the assistant response and does not apply an adapter status or permission', async () => {
+    const f = fixture();
+    f.runtime.completeExternalRun = jest.fn().mockResolvedValue({ id: 'run-1', status: 'COMPLETED' });
+    f.prisma.interview = { update: jest.fn() };
+    await f.service.completeTurn('run-1', 'Synthetic answer');
+    expect(f.runtime.completeExternalRun).toHaveBeenCalledWith('run-1', { response: 'Synthetic answer' }, { adapterId: 'interview-turn' });
+    expect(f.prisma.interview.update).not.toHaveBeenCalled();
+    await expect(f.service.completeTurn('run-1', 12 as any)).rejects.toThrow('回合输出无效');
+    expect(f.runtime.completeExternalRun).toHaveBeenCalledTimes(1);
   });
 });

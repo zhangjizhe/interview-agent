@@ -4,6 +4,7 @@ import { validateSync } from 'class-validator';
 import { CreateConfiguredAgentDto } from '../modules/agent-lab/dto/agent.dto';
 import { assertSchema, validateConfiguredVersion } from '../modules/agent-lab/configured-runtime.contract';
 import { ConfiguredRuntimeService, RuntimeCancelledError } from '../modules/agent-lab/configured-runtime.service';
+import { RuntimeDeadlineExceededError, RuntimeProviderResultUnknownError } from '../modules/agent-lab/runtime-event';
 import { ConfiguredRunJobsService } from '../modules/agent-lab/configured-run-jobs.service';
 import { tenantContext } from '../modules/organizations/tenant-context';
 
@@ -174,6 +175,20 @@ describe('Configured runtime independent regression', () => {
     await expect(h.service.execute('user', h.run, version, { message: 'synthetic' }, { definition: validateConfiguredVersion(version), versions: new Map([['one', one], ['two', two]]) })).rejects.toThrow();
     expect(h.gateway.chat).toHaveBeenCalledTimes(1);
     expect(h.prisma.run.updateMany.mock.calls.some(call => call[0].data.estimatedCost === null)).toBe(true);
+  });
+  it('classifies an exhausted runtime deadline before the model request', async () => {
+    const h = harness(), version = single();
+    const now = 1_700_000_000_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(now).mockReturnValue(now + 5_000);
+    await expect(h.service.execute('user', h.run, version, { message: 'initial' }, await h.service.prepare(version, 'workspace'))).rejects.toBeInstanceOf(RuntimeDeadlineExceededError);
+    expect(h.gateway.chat).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
+  it('classifies an incomplete provider stream after the call as result-unknown', async () => {
+    const h = harness(), version = single();
+    h.gateway.chat.mockResolvedValue({ content: 'partial', provider: 'qwen', model: 'synthetic-model', usage: { promptTokens: 10, completionTokens: 5 }, finishReason: 'error' });
+    await expect(h.service.execute('user', h.run, version, { message: 'initial' }, await h.service.prepare(version, 'workspace'))).rejects.toBeInstanceOf(RuntimeProviderResultUnknownError);
+    expect(h.gateway.chat).toHaveBeenCalledTimes(1);
   });
   it('does not execute after another worker owns the lease', async () => {
     const h = harness(), version = single();
