@@ -1,119 +1,151 @@
-# Interview Agent / Agent Lab
-
-[完整功能规划与商业能力对标](docs/product/SELF_BUILT_AGENT_PLATFORM_PLAN.md) · [可替换Agent架构合同](docs/architecture/REPLACEABLE_AGENT_CONTRACTS.md) · [当前功能矩阵](docs/product/FEATURE_MATRIX.md)
-
-**面试训练工作台 · 可追溯的 Agent 运行与受控评测**
+# 小面训练
 
 [![Product verification](https://github.com/zhangjizhe/interview-agent/actions/workflows/ci-api.yml/badge.svg)](https://github.com/zhangjizhe/interview-agent/actions/workflows/ci-api.yml)
 [![MIT](https://img.shields.io/badge/license-MIT-5045b8)](LICENSE)
 
-Interview 连接目标岗位、简历、模拟面试、报告与训练入口。Agent Lab 管理版本、运行证据、题库和评测，在人工批准后才允许已通过证据门的版本作用于 Interview。两端采用暖灰画布、白色面板和靛蓝操作色，清晰区分候选人与管理员的工作空间。
+开源面试练习软件。候选人用目标岗位和简历做模拟面试，查看评价依据和训练建议，并在「使用量」里看自己的练习次数和已核验费用。仓库名是 Interview Agent，候选人界面的名字是「小面训练」。
 
-> **交付状态 · 2026-10-08**：本地工程与浏览器验收通过。真实业务版本对比尚未通过；生产环境部署与商用验收尚未完成。本文中的测试数量是实际执行结果，录制数据与合成场景不代表真实模型效果。
+整包仍是 **NOT_ACCEPTED**。按本文把本机进程拉起来，只说明编排和文档可以对照；这不是商用交付，没有生产 SLA，也不保证学习效果或模型质量。历史验收记录见 [2026-10-08 交付报告](docs/DELIVERY-REPORT-2026-10-08.md)，那是当时的快照，不是本文的验收结论。
 
-[项目 wiki](docs/wiki/Home.md) · [交付报告](docs/DELIVERY-REPORT-2026-10-08.md) · [开发入口](AGENTS.md) · [当前状态](docs/project/CURRENT_STATE.md) · [待办](docs/project/TASKS.md) · [能力边界](docs/agent-lab-status.md)
+## 这是什么
 
-![本机受控评测与真实失败证据](docs/assets/lab-evidence-2026-10-08.png)
+默认产品是一个模块化单体：React、NestJS、Prisma、PostgreSQL、Redis、Milvus、Qdrant。模型调用走统一网关，示例里预留了通义千问和 DeepSeek。`apps/py-api` 是实验性后端，只在 Compose profile `py` 下额外启动，候选人页面仍代理到 NestJS。
 
-实际页面：发布门 REJECT，费用按已核验小计展示，管理员发布禁用。截图中的历史原始分数不能作为有效发布依据。
+候选人站点在登录后提供这些页面（`apps/web/src/App.tsx`）：
 
-## 两个工作空间
+| 路径 | 作用 |
+| --- | --- |
+| `/`、`/practice` | 练习入口 |
+| `/interviews` | 面试记录 |
+| `/prepare/resumes`、`/prepare/jobs` | 简历与目标岗位 |
+| `/interview/:id` | 作答 |
+| `/reports/:id` | 评价 |
+| `/training` | 训练建议 |
+| `/usage` | 当前登录用户的使用量与练习额度 |
+| `/settings` | 账号设置 |
 
-| 工作空间 | 当前实现 | 证据边界 |
-| --- | --- | --- |
-| Interview | 登录、岗位版本、简历导入、流式面试、报告、证据与训练入口 | 浏览器认证与岗位流程使用真实 API；报告呈现另有合成 fixture 验证。完整训练复测效果未验收 |
-| Agent Lab | ADMIN 门禁、题库治理、MCP、Trace、录制报告、版本与受控自进化 | 录制报告的 APPROVE 只记录人工决定；Agent 版本另受真实发布证据门约束 |
-| 评测任务 | PostgreSQL 持久化、202 回执、幂等键、租约、真实进度与失败费用小计 | 崩溃不会自动付费重放；未知费用不能记为零，预算是样本边界软停止 |
-| 模型与缓存 | Qwen / DeepSeek 网关、额度预留、成本证据、完整请求精确缓存 | Lab 评测绕过答案缓存；尚无本版净成本降低或质量改善结论 |
+`/usage` 已经接在候选人导航上。摘要只含本人数据；没有记录或费用未知时显示「尚无记录」或「未知」，不写成 0。统计周期是 UTC 自然月，每日窗口和重置时间按 Asia/Shanghai 显示。
 
-## 架构
+Agent Lab 是另一个前端，地址是本机 `5175`。题库、MCP、Trace、评测和发布决策等管理接口要求 `ADMIN`。候选人站点的 nginx 对 `/api/agent-lab` 直接返回 404。注册时，只有用户名出现在 `ADMIN_USER_IDS` 里才会得到 `ADMIN`。用户名 `admin` 是保留名，不能注册。
 
-```mermaid
-flowchart LR
-  I[Interview · React] --> A[NestJS · JWT / RBAC / 租户隔离]
-  L[Agent Lab · React] --> A
-  A --> P[(PostgreSQL · Prisma)]
-  A --> R[(Redis · 精确缓存与额度)]
-  A --> G[LangGraph · Agent Runtime]
-  G --> M[模型网关 · Qwen / DeepSeek]
-  G --> V[Milvus / Qdrant · 检索]
-  A --> O[Prometheus / Grafana · 运行指标]
-```
+## 这不是什么
 
-采用 React + NestJS + Prisma 的模块化单体。`apps/py-api` 是实验性替代实现，不属于默认产品路径。数据库迁移由独立 migration 服务执行，成功后 API 才启动；readiness 校验 PostgreSQL、Redis 与所需迁移，不能替代全链路健康证明。
+- 不是真实面试里的实时答案工具，仓库里没有隐身浮层，也没有规避桌面共享的功能。
+- 不是监考或反作弊产品。
+- 没有支付、订阅或发票。
+- `QUOTA_MONTHLY_INTERVIEW_LIMIT` 和数据库里的计划行是练习次数与调用次数上限，不是在线售卖的套餐。
 
-## 快速开始
+## 用 Compose 启动
 
-准备 Docker Desktop / Compose。源码开发使用 Node.js 20 与 pnpm 9.0.0。
+需要 Docker Engine 和 Docker Compose v2。在仓库根目录操作。
 
 ```bash
 cp .env.example .env
 openssl rand -base64 48
+openssl rand -hex 32
 ```
 
-将随机值填入 `.env` 的 `JWT_SECRET`，配置有效 `QWEN_API_KEY`；`DEEPSEEK_API_KEY` 为可选备用 Provider。通过 `ADMIN_USER_IDS` 指定受控管理员身份。模型流程需要有效额度，首次启动的 Provider 健康探测也可能产生调用；不要提交 `.env`。已有数据库升级前先备份，并在隔离环境验证恢复。
+把第一个随机值写入 `.env` 的 `JWT_SECRET`，把第二个写入 `AUTH_EMAIL_OTP_SECRET`。再把自己的模型密钥写入 `QWEN_API_KEY` 或 `DEEPSEEK_API_KEY` 至少一个。示例不再预填 `your_*_here`。`JWT_SECRET` 为空时，`docker compose config` 会失败。两个模型密钥都为空时，编排仍能通过配置检查，但 API 进程在 `NODE_ENV=production` 下会拒绝启动。邮箱验证码还要填写 SMTP 变量；邮件未配置时页面可以打开，注册、找回密码和修改密码会失败，已验证账号的密码登录不依赖这一次发信。不要提交 `.env`。
 
 ```bash
+docker compose config --quiet
 docker compose up -d --build
 ```
 
-| 入口 | 本地地址 |
+`pnpm docker:up` 与第二条命令相同，同样要求已经写好的 `.env`。`docker compose config --quiet` 在 `JWT_SECRET` 为空时会失败，这是编排里的必填检查。
+
+默认会启动 `postgres`、`redis`、`qdrant`、`milvus-etcd`、`milvus`、`migration`、`api`、`web`、`agent-lab`。Milvus 的健康检查留了较长的启动时间。migration 成功之后 API 才会开始听端口。
+
+```bash
+docker compose ps
+curl --fail http://127.0.0.1:3001/api/health
+curl --fail http://127.0.0.1:3001/api/health/ready
+```
+
+`GET /api/health` 只表示进程还在。`GET /api/health/ready` 检查 PostgreSQL、Redis，以及镜像里的迁移是否都已应用。这两项都不证明模型、Milvus 或 Qdrant 可用。
+
+| 入口 | 地址 |
 | --- | --- |
-| Interview | http://localhost:5173 |
-| Agent Lab | http://localhost:5175 |
-| API | http://localhost:3001/api |
-| 存活 / 就绪 | http://localhost:3001/api/health · http://localhost:3001/api/health/ready |
+| 小面训练 | http://127.0.0.1:5173 |
+| Agent Lab | http://127.0.0.1:5175 |
+| API | http://127.0.0.1:3001/api |
 
-Compose 的数据库、缓存与向量服务配置用于开发验收。公网部署前需完成凭据、网络、TLS、备份及安全剩余项治理，不能直接将本地端口配置用作生产基线。
+端口绑定在 `127.0.0.1`。同一台机器上的浏览器可以打开；这套编排没有 TLS，也没有公网入口。
 
-## 本版验证
+停止容器用 `docker compose down`。它保留数据卷。`docker compose down -v` 会删卷，不能当作恢复手段。已有数据的升级、备份和回滚见 [运行手册](docs/runbook.md)。
 
-| 验证 | 2026-10-08 实际结果 |
+## 环境变量
+
+变量名和用途以 [`.env.example`](.env.example) 为准。下面只列启动练习产品时要分辨的名字。值只放在本机 `.env` 或部署系统的密钥管理里。
+
+| 变量 | 用途 |
 | --- | --- |
-| API Jest（含真实 Redis、multipart 与依赖补丁回归） | 626 通过；17 项数据库测试由专用步骤单独执行 |
-| PostgreSQL：新库、旧库升级及租户/额度/评测任务 | 17 通过 |
-| 缓存单元 / Web 与 Lab 组件 | 22 / 95 通过 |
-| lint / 类型检查 / 生产构建 | 通过；lint 0 warning |
-| API、Interview、Lab Docker 镜像 | 构建成功并在本机启动 |
-| 实际 API 镜像 smoke | 12/12 通过；独立 PG/Redis/Milvus，网络阻断外部 Provider |
-| 真实 API 浏览器认证、岗位、权限与移动端 | 24/24 通过 |
-| Lab ADMIN / USER 门禁与录制报告流程 | 通过；录制 fixture 不是模型质量证据 |
-| 合成 Golden Dataset 格式 | 30 Cases 校验通过 |
-| 数据库备份恢复 | 隔离恢复后 schema 与所有业务表行数一致 |
+| `JWT_SECRET` | 签发登录令牌。Compose 拒绝空值。API 在 `NODE_ENV=production` 时也会拒绝空值。 |
+| `JWT_EXPIRES_IN` | access token 有效期，示例为 `30m`。刷新令牌的 7 天周期在服务端代码里。 |
+| `QWEN_API_KEY`、`QWEN_BASE_URL`、`QWEN_MODEL` | 通义千问。生产模式的 API 至少需要千问或 DeepSeek 其中一个密钥。 |
+| `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL` | DeepSeek。 |
+| `LLM_PRIMARY_PROVIDER` | 主模型，示例为 `deepseek`。 |
+| `LLM_CB_FAILURE_THRESHOLD`、`LLM_CB_COOLDOWN_MS` | 瞬态失败熔断的次数和冷却毫秒。 |
+| `POSTGRES_USER`、`POSTGRES_PASSWORD` | 本机数据库账号。示例里是本地占位，只适合绑定在回环地址上的开发库。改口令时连同宿主机 `DATABASE_URL` 一起改。 |
+| `DATABASE_URL` | 宿主机上的 Prisma 和 `pnpm dev:api` 使用。Compose 的 `api` 与 `migration` 会另写一条指向服务名 `postgres` 的地址，不用这条 localhost。 |
+| `REDIS_URL`、`QDRANT_URL`、`MILVUS_URL` | 宿主机开发时的数据服务地址。Compose 会在 API 容器里改成服务名。 |
+| `AUTH_EMAIL_OTP_SECRET` | 邮箱验证码的 HMAC 密钥，至少 32 个字符，不要和 `JWT_SECRET` 相同。 |
+| `AUTH_EMAIL_SMTP_HOST`、`AUTH_EMAIL_SMTP_PORT`、`AUTH_EMAIL_SMTP_SECURE`、`AUTH_EMAIL_SMTP_USER`、`AUTH_EMAIL_SMTP_PASSWORD`、`AUTH_EMAIL_FROM` | 发送注册、找回密码和修改密码验证码。`SECURE=false` 时要求 STARTTLS，`true` 时使用隐式 TLS。细节见运行手册。 |
+| `AUTH_EMAIL_DAILY_LIMIT` | 每个邮箱每个 UTC 日的发送次数，含失败尝试。代码接受 1–20，示例为 8。 |
+| `ADMIN_USER_IDS` | 逗号分隔的用户名。这些名字在注册时获得 `ADMIN`。 |
+| `QUOTA_MONTHLY_INTERVIEW_LIMIT` | 可选的本人每月面试次数上限。留空或不是正整数时，不加这一层。 |
+| `CORS_ORIGIN` | 浏览器直接访问 API 时的来源。候选人页面通过同源 `/api` 代理访问，不靠这项跨域。 |
+| `LANGFUSE_PUBLIC_KEY`、`LANGFUSE_SECRET_KEY`、`LANGFUSE_BASE_URL` | 可选追踪。两个密钥都留空则不启用。 |
+| `METRICS_TOKEN` | Prometheus 抓取凭据。留空则不提供抓取。 |
 
-完整证据及安全剩余项见[交付报告](docs/DELIVERY-REPORT-2026-10-08.md)。GitHub Actions 验证锁文件安装、严格 lint、类型、测试、数据库升级和三个镜像；远端实际结果以 Actions 与 PR 为准。本地通过不等于远端 CI 通过。
+模型调用、向量写入和邮件都会访问你填入的外部服务，并可能产生费用。本仓库不代管这些账号。
+
+## 账号、额度与模型
+
+新账号要先通过 `POST /api/auth/registration-code` 收到邮箱验证码，再调用 `POST /api/auth/register`。密码是 12–128 个字符。用户名是 3–32 位小写字母、数字、`-` 和 `_`，并以字母或数字开头。保留名在 `apps/api/src/modules/auth/auth.service.ts` 的 `RESERVED_USER_IDS`。
+
+邮箱已验证的账号，`AuthService.login` 在密码正确后直接签发会话。尚未验证邮箱的旧账号要先认领邮箱。修改密码和找回密码仍要验证码。密钥短于 32 字符，或 SMTP 主机、端口、发件人缺失时，发信接口返回「邮箱验证尚未配置，请联系部署管理员。」Compose 没有自带邮件服务器。
+
+新组织的 `planId` 默认是迁移 `20260929001000_organization_quotas` 写入的 `free`：每月 3 场面试、100 次模型调用。`POST /api/interview/start` 会在事务里检查这个组织上限；若 `QUOTA_MONTHLY_INTERVIEW_LIMIT` 是正整数，再检查本人上限。超限返回 HTTP 429，正文代码是 `QUOTA_EXCEEDED`，并带剩余额度和北京时间重置时间。这不是付款后的套餐切换。
+
+作答需要可用的模型密钥和供应商额度。启动检查只判断密钥非空，不探测供应商是否真能调用。费用未知时保持未知。
+
+## 这套编排还缺什么
+
+按上文可以把默认容器编排起来，并在邮件与模型都配置成功后在本机练习。它还不是完整的生产自托管：
+
+- 没有 TLS、反向代理或公网域名。不要按本文去改 `interview.zhezone.cn`。
+- 数据库示例口令只适合本机。端口已经绑在回环地址；一旦改成对网络开放，必须换成独立强口令。
+- 没有内置 SMTP。没有可用邮箱服务时，不能注册，也不能找回或修改密码。
+- `docker compose --profile observability up -d prometheus grafana` 依赖 `.local-backups/observability/` 里的本机文件。先运行 `node scripts/setup-observability.mjs`。该目录被 git 忽略，仓库不包含这些文件。
+- `docker compose --profile py up` 会多启动实验性 `py-api`。候选人页面的 nginx 仍然指向 NestJS，不会因为这个 profile 改道。
+- `pnpm infra:up` 只启动 PostgreSQL、Redis 和 Qdrant。它不启动 Milvus、迁移任务、API 或前端，不能代替上面的 Compose。
+- `up` 不会做备份。升级已有数据库前使用运行手册里的快照和恢复演练。
+- 真实模型质量、供应商账单、真机和公网 HTTPS 都不在本文范围内。整包仍未验收。
+
+## 源码开发与检查
+
+源码开发使用 Node.js 20 或更新版本，以及 pnpm 9.0.0。安装与类型生成：
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm db:generate
+```
+
+宿主机 API 用 `pnpm dev:api`，前端用 `pnpm dev:web`。`.env` 里的 `NODE_ENV=development` 只影响这种宿主机进程；Compose 的 API 容器固定为 `production`。开发模式下空的 `JWT_SECRET` 会落到代码里的不安全默认值，不要把这个进程暴露到本机以外。已有数据库应用迁移用 `pnpm db:deploy`。`pnpm db:migrate` 是创建迁移的 `prisma migrate dev`，不是启动步骤。
+
+仓库的检查入口是：
+
+```bash
 pnpm lint --max-warnings 0
 pnpm typecheck
 pnpm --filter api test:jest --runInBand
 pnpm --filter api test:unit
 pnpm --filter web test
-bash scripts/db/verify-phase2.sh
-pnpm --filter api eval:validate
-pnpm build
-bash scripts/ci/verify-built-api.sh interview-agent-api:latest
 ```
 
-真实 Redis 回归需要显式设置 `ANSWER_CACHE_TEST_REDIS_URL`，建议隔离测试库 `/15`。数据库脚本需要 Docker，自动创建并清理专用测试实例。
+GitHub Actions 还会跑生产依赖审计、PostgreSQL 迁移脚本和三个镜像构建。本地没跑过的命令不能写成通过。贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)。
 
-## 数据与效果
-
-本版不填充虚构用户量、增长率或节省费用。控制中心说明录制数据来源，静态拓扑不冒充运行状态，评测列表保留失败、未知费用与无效历史证据。
-
-- 合成工程基准有 30 Cases；受控业务发布集有 12 个已审查、冻结的合成场景。这些都不是用户生产数据。
-- 首轮基线与候选的 36+36 缓存污染结果不采信。
-- 隔离基线在 **13/36** 成功样本后因额度失败，已核验费用小计 **¥0.069285**，中断调用费用未知。候选未重跑、未发布；正式版本保持 **1.0.0**，候选 **1.0.1 DRAFT**。
-- 关键词得分只表示术语遵循，不代表完整面试质量；2026-08 的历史基准不能视为本版效果。
-
-详见[真实评测核验报告](docs/ACCEPTANCE-REPORT-2026-10-07-CURATED-REAL-EVALUATION.md)。继续付费对比前必须核对额度与中断费用，并确定新的有界预算。
-
-## 安全与后续
-
-兼容依赖升级后，生产依赖审计从 1 critical / 26 high / 44 moderate / 5 low 降至 **0 critical / 1 high / 6 moderate / 0 low**。braces 高危项无上游修复版本，当前使用有回归测试的本地深度限制补丁；公共审计仍按原版本报告，不能称为零漏洞。其余框架相关升级、生产验收及完整训练复测见[待办](docs/project/TASKS.md)。
-
-开发统一在 `agent-lab` 分支，按主题验证后提交推送。main 只接收通过合并核验的提交，代码合并不等同于发布 Agent 候选或完成商业验收。
+本文件对应的包装改动只核对了 Compose 配置渲染，没有在该环境里构建或启动容器，也没有重跑上述测试。远端结果以 Pull Request 的 Actions 为准。
 
 MIT © 2026

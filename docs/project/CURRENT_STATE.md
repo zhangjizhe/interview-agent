@@ -1,6 +1,13 @@
 # Current state
 
-2026-12-02 开源 SaaS 第一片：候选人使用量摘要与服务端练习配额（分支 `cursor/usage-quota-slice-c25b`，基线 `d40b3bb`，未合并、未部署）：
+2026-12-02 开源 SaaS 第二片：对外自托管包装（分支 `cursor/self-host-packaging-2045`，基线 `a83c5ad`，未合并、未部署）：
+- **源码已核对**：默认编排是根目录 `docker-compose.yml`。API 容器 `NODE_ENV=production`，空的 `JWT_SECRET` 由 Compose 拒绝，空的模型密钥由 `configuration()` 拒绝。`AuthService.login` 对已验证邮箱的账号直接签发会话；注册、邮箱认领、改密和找回仍走 `AuthEmailService`。候选人 `/usage` 在 `apps/web/src/App.tsx` 与导航中。组织默认计划来自迁移 `20260929001000_organization_quotas` 的 `free`（每月 3 场面试、100 次模型调用）。`QUOTA_MONTHLY_INTERVIEW_LIMIT` 只是额外的本人上限。
+- **本轮改动**：重写 README，新增 CONTRIBUTING.md 与 SECURITY.md。`.env.example` 去掉会被当成已配置的占位密钥，并把宿主机 `DATABASE_URL` 写成完整 URL。运行手册的登录描述改为与 `AuthService.login` 一致。没有改业务代码，没有加服务，没有写审计豁免。
+- **本轮实际验证**：本机没有 Docker 引擎。安装的 Docker Compose v2.32.4 对从最终 `.env.example` 复制、只写入非空 `JWT_SECRET`、模型密钥保持为空的临时 `.env` 执行 `docker compose config --quiet` 成功。渲染出的 API 为 `NODE_ENV=production`，`DATABASE_URL` 指向 `postgres:5432`，两个模型密钥为空。空 `JWT_SECRET` 在插值阶段失败。默认服务为 postgres、redis、qdrant、milvus-etcd、milvus、migration、api、web、agent-lab。`--profile observability` 的 config 成功，secret 指向 `.local-backups/observability/`；该目录不存在，profile 没有启动。临时 `.env` 已删除。
+- **未跑**：`docker compose up`、镜像构建、`pnpm lint`、`pnpm typecheck`、API Jest、Web Vitest、依赖审计、真实模型和部署。
+- **边界**：文档通过不等于容器已拉起，也不等于产品交付。整包仍是 NOT_ACCEPTED / 未商用。没有支付、订阅或公网变更。
+
+2026-12-02 开源 SaaS 第一片：候选人使用量摘要与服务端练习配额（已合入 `a83c5ad` / PR #85；实现分支 `cursor/usage-quota-slice-c25b`，未部署）：
 - **源码已核对**：`GET /api/usage/summary` 原本只按组织汇总 `INTERVIEW_START`。`QuotaService.consume` 已在 `POST /api/interview/start` 的创建事务里强制组织月度上限，并在配置了 `QUOTA_MONTHLY_INTERVIEW_LIMIT` 时再卡本人上限。账本类型仍只有 `LLM_CALL` 与 `INTERVIEW_START`。费用在 `SessionCost.costStatus` 和 `UsageLedger.metadata.estimatedCostCny`，未知保持 null，不另建计费表。
 - **本轮改动**：摘要改为只聚合当前登录用户。返回面试次数、成功评价次数、调用次数、已核验 token 与费用，以及 UTC 自然月和 Asia/Shanghai 日历日。无记录或未知费用用 `none` / `unknown` 和 null，不写成 0。超限的 `QUOTA_EXCEEDED` 带剩余额度和北京时间重置时间。候选人导航新增 `/usage`。完整模拟、单技能、训练复测和报告里的再开一场都走原来的 `POST /api/interview/start`。
 - **本轮实际验证**：`pnpm lint --max-warnings 0` 通过；`pnpm typecheck` 通过（api、web、agent-lab）。API Jest 7 个套件 40 项通过（usage-summary、usage.service、quota.service、tenant.interceptor、exception-filter.security、metrics.security、interview-lifecycle.start）。Web Vitest 49 文件 / 478 项通过。审查后再跑 usage-summary 与 usage.service，11 项通过：没有面试编号的 `LLM_CALL` 预留，在 `SessionCost.llmCalls` 能覆盖预留次数时，使用已核验的会话 token 和费用；多出来的预留仍是未知，不记为 0。账本的 `(interviewId, type)` 唯一约束不变，没有把多次调用写进同一条面试记录。
