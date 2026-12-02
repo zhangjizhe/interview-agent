@@ -2,7 +2,7 @@
 
 2026-12-02 开源 SaaS 第二片：对外自托管包装（分支 `cursor/self-host-packaging-2045`，基线 `a83c5ad`，未合并、未部署）：
 - **源码已核对**：默认编排是根目录 `docker-compose.yml`。API 容器 `NODE_ENV=production`，空的 `JWT_SECRET` 由 Compose 拒绝，空的模型密钥由 `configuration()` 拒绝。`AuthService.login` 对已验证邮箱的账号直接签发会话；注册、邮箱认领、改密和找回仍走 `AuthEmailService`。候选人 `/usage` 在 `apps/web/src/App.tsx` 与导航中。组织默认计划来自迁移 `20260929001000_organization_quotas` 的 `free`（每月 3 场面试、100 次模型调用）。`QUOTA_MONTHLY_INTERVIEW_LIMIT` 只是额外的本人上限。
-- **本轮改动**：重写 README，新增 CONTRIBUTING.md 与 SECURITY.md。`.env.example` 去掉会被当成已配置的占位密钥，并把宿主机 `DATABASE_URL` 写成完整 URL。运行手册的登录描述改为与 `AuthService.login` 一致。没有改业务代码，没有加服务，没有写审计豁免。
+- **本轮改动**：重写 README，新增 CONTRIBUTING.md 与 SECURITY.md。`.env.example` 去掉会被当成已配置的占位密钥，并把宿主机 `DATABASE_URL` 写成完整 URL。运行手册的登录描述改为与 `AuthService.login` 一致。README 与 CONTRIBUTING 用 `test -f .env || cp .env.example .env` 复制示例环境文件，已有 `.env` 不覆盖。没有改业务代码，没有加服务，没有写审计豁免。
 - **本轮实际验证**：本机没有 Docker 引擎。安装的 Docker Compose v2.32.4 对从最终 `.env.example` 复制、只写入非空 `JWT_SECRET`、模型密钥保持为空的临时 `.env` 执行 `docker compose config --quiet` 成功。渲染出的 API 为 `NODE_ENV=production`，`DATABASE_URL` 指向 `postgres:5432`，两个模型密钥为空。空 `JWT_SECRET` 在插值阶段失败。默认服务为 postgres、redis、qdrant、milvus-etcd、milvus、migration、api、web、agent-lab。`--profile observability` 的 config 成功，secret 指向 `.local-backups/observability/`；该目录不存在，profile 没有启动。临时 `.env` 已删除。
 - **未跑**：`docker compose up`、镜像构建、`pnpm lint`、`pnpm typecheck`、API Jest、Web Vitest、依赖审计、真实模型和部署。
 - **边界**：文档通过不等于容器已拉起，也不等于产品交付。整包仍是 NOT_ACCEPTED / 未商用。没有支付、订阅或公网变更。

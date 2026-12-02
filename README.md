@@ -40,10 +40,12 @@ Agent Lab 是另一个前端，地址是本机 `5175`。题库、MCP、Trace、�
 需要 Docker Engine 和 Docker Compose v2。在仓库根目录操作。
 
 ```bash
-cp .env.example .env
+test -f .env || cp .env.example .env
 openssl rand -base64 48
 openssl rand -hex 32
 ```
+
+已有 `.env` 时第一条命令不会复制，原来的密钥保持不变。`pnpm setup` 里的 `cp -n` 也是这个目的；这里不用 `-n`，是因为当前 GNU `cp` 提示它的行为以后可能改变。
 
 把第一个随机值写入 `.env` 的 `JWT_SECRET`，把第二个写入 `AUTH_EMAIL_OTP_SECRET`。再把自己的模型密钥写入 `QWEN_API_KEY` 或 `DEEPSEEK_API_KEY` 至少一个。示例不再预填 `your_*_here`。`JWT_SECRET` 为空时，`docker compose config` 会失败。两个模型密钥都为空时，编排仍能通过配置检查，但 API 进程在 `NODE_ENV=production` 下会拒绝启动。邮箱验证码还要填写 SMTP 变量；邮件未配置时页面可以打开，注册、找回密码和修改密码会失败，已验证账号的密码登录不依赖这一次发信。不要提交 `.env`。
 

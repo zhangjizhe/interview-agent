@@ -12,7 +12,7 @@
 ## 准备
 
 - Node.js 20 或更新版本，pnpm 9.0.0。
-- 在仓库根目录执行 `cp .env.example .env`，只在本机文件里填写变量。`.env` 已被忽略。
+- 在仓库根目录执行 `test -f .env || cp .env.example .env`。已有 `.env` 不会被覆盖。只在本机文件里填写变量。`.env` 已被忽略。
 - 阅读 [README](README.md)、[AGENTS.md](AGENTS.md) 和 [项目开发宪法](docs/PROJECT-CONSTITUTION.md)。以当前分支的代码为准；文档和代码冲突时，先改事实描述。
 
 默认产品路径是 React、NestJS、Prisma 和现有数据服务。`apps/py-api` 是实验性实现，不要把它当成默认后端的修改依据。
