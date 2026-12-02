@@ -177,6 +177,11 @@ function sessionCostKnown(session: UsageSessionRow | undefined): number | null {
   return session.estimatedCostCny;
 }
 
+function callUnits(row: UsageLedgerRow): number | null {
+  if (!Number.isInteger(row.units) || Number(row.units) < 0) return null;
+  return Number(row.units);
+}
+
 function measureActivity(calls: UsageLedgerRow[], sessions: UsageSessionRow[]): { tokens: UsageMetric; cost: UsageMetric } {
   const billableSessions = sessions.filter(session => Number.isInteger(session.llmCalls) && session.llmCalls > 0);
   if (!calls.length && !billableSessions.length) return { tokens: NONE, cost: NONE };
@@ -187,26 +192,33 @@ function measureActivity(calls: UsageLedgerRow[], sessions: UsageSessionRow[]): 
   let cost = 0;
   let costKnown = true;
   let costAny = false;
+  // reserveLlm writes LLM_CALL without an interview id. The ledger unique key is
+  // (interviewId, type), so those reservations cannot be linked per call. Their
+  // verified totals live on SessionCost when llmCalls covers the reservation count.
+  let unlinkedTokenUnits = 0;
+  let unlinkedCostUnits = 0;
   const needsSessionTokens = new Set<string>();
   const needsSessionCost = new Set<string>();
   const coveredTokenSessions = new Set<string>();
   const coveredCostSessions = new Set<string>();
 
   for (const call of calls) {
+    const units = callUnits(call);
     const meta = readMetadata(call.metadata);
+    if (units === null) { tokenKnown = false; costKnown = false; continue; }
     if (meta.usage) {
       tokenAny = true;
       tokens += meta.usage.promptTokens + meta.usage.completionTokens;
       if (call.interviewId) coveredTokenSessions.add(call.interviewId);
     } else if (call.interviewId) needsSessionTokens.add(call.interviewId);
-    else tokenKnown = false;
+    else unlinkedTokenUnits += units;
 
     if (meta.hasMetadata && meta.estimatedCostCny !== null) {
       costAny = true;
       cost += meta.estimatedCostCny;
       if (call.interviewId) coveredCostSessions.add(call.interviewId);
     } else if (call.interviewId) needsSessionCost.add(call.interviewId);
-    else costKnown = false;
+    else unlinkedCostUnits += units;
   }
 
   for (const interviewId of needsSessionTokens) {
@@ -220,18 +232,22 @@ function measureActivity(calls: UsageLedgerRow[], sessions: UsageSessionRow[]): 
     else { costAny = true; cost += value; }
   }
 
+  let tokenCoveredCalls = 0;
+  let costCoveredCalls = 0;
   for (const session of billableSessions) {
     if (!needsSessionTokens.has(session.interviewId) && !coveredTokenSessions.has(session.interviewId)) {
       const value = sessionTokensKnown(session);
       if (value === null) tokenKnown = false;
-      else { tokenAny = true; tokens += value; }
+      else { tokenAny = true; tokens += value; tokenCoveredCalls += session.llmCalls; }
     }
     if (!needsSessionCost.has(session.interviewId) && !coveredCostSessions.has(session.interviewId)) {
       const value = sessionCostKnown(session);
       if (value === null) costKnown = false;
-      else { costAny = true; cost += value; }
+      else { costAny = true; cost += value; costCoveredCalls += session.llmCalls; }
     }
   }
+  if (unlinkedTokenUnits > tokenCoveredCalls) tokenKnown = false;
+  if (unlinkedCostUnits > costCoveredCalls) costKnown = false;
 
   return {
     tokens: !tokenKnown ? UNKNOWN : tokenAny ? { status: 'known', value: tokens } : NONE,
