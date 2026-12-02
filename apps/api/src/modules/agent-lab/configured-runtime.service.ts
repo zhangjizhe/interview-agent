@@ -142,6 +142,11 @@ export class ConfiguredRuntimeService {
         tokenUsage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, calls: evidence.length },
         ...(evidence.every(item => item.status === 'available') ? { estimatedCostCny: spent } : {}),
       };
+      const checkpointError = 'checkpointError' in result ? result.checkpointError : undefined;
+      if (checkpointError) {
+        if (checkpointError instanceof RuntimeDeadlineExceededError) checkpointError.reportedResult = reported;
+        throw checkpointError;
+      }
       if (Date.now() - callStarted > childDefinition.maxDurationMs) throw new RuntimeDeadlineExceededError('节点时限耗尽；在途调用已记账，停止后续节点', reported);
       if (result.finishReason === 'length') throw new ConflictException('模型输出达到Token上限，不能作为完整结果');
       if (result.finishReason === 'error') throw new RuntimeProviderResultUnknownError('模型流未完整结束；保留在途费用证据，不自动重放', reported);

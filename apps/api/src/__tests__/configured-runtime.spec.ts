@@ -184,11 +184,38 @@ describe('Configured runtime independent regression', () => {
     expect(h.gateway.chat).not.toHaveBeenCalled();
     clock.mockRestore();
   });
+  it('preserves checkpoint cancellation and trace failure instead of a provider-unknown result', async () => {
+    const h = harness(), version = single();
+    const prepared = await h.service.prepare(version, 'workspace');
+    h.prisma.run.findFirst.mockResolvedValueOnce(h.run).mockResolvedValue({ ...h.run, cancelRequestedAt: new Date() });
+    (h.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'x'.repeat(256), usage: { promptTokens: 4, completionTokens: 2 } };
+      yield { content: 'later', finishReason: 'stop' as const };
+    });
+    await expect(h.service.execute('user', { ...h.run, budget: { streamOutput: true } }, version, { message: 'initial' }, prepared)).rejects.toBeInstanceOf(RuntimeCancelledError);
+    const traceFailure = harness();
+    const tracePrepared = await traceFailure.service.prepare(version, 'workspace');
+    traceFailure.trace.append.mockImplementation(async (_id: string, event: { type?: string }) => {
+      if (event.type === 'model.stream') throw new Error('synthetic trace unavailable');
+    });
+    (traceFailure.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'y'.repeat(256), usage: { promptTokens: 4, completionTokens: 2 } };
+    });
+    await expect(traceFailure.service.execute('user', { ...traceFailure.run, budget: { streamOutput: true } }, version, { message: 'initial' }, tracePrepared)).rejects.toThrow('synthetic trace unavailable');
+  });
   it('classifies an incomplete provider stream after the call as result-unknown', async () => {
     const h = harness(), version = single();
     h.gateway.chat.mockResolvedValue({ content: 'partial', provider: 'qwen', model: 'synthetic-model', usage: { promptTokens: 10, completionTokens: 5 }, finishReason: 'error' });
     await expect(h.service.execute('user', h.run, version, { message: 'initial' }, await h.service.prepare(version, 'workspace'))).rejects.toBeInstanceOf(RuntimeProviderResultUnknownError);
     expect(h.gateway.chat).toHaveBeenCalledTimes(1);
+    const streamed = harness();
+    const streamedVersion = single();
+    const streamedPrepared = await streamed.service.prepare(streamedVersion, 'workspace');
+    (streamed.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'partial', usage: { promptTokens: 4, completionTokens: 1 } };
+      throw new Error('disconnect');
+    });
+    await expect(streamed.service.execute('user', { ...streamed.run, budget: { streamOutput: true } }, streamedVersion, { message: 'initial' }, streamedPrepared)).rejects.toBeInstanceOf(RuntimeProviderResultUnknownError);
   });
   it('does not execute after another worker owns the lease', async () => {
     const h = harness(), version = single();

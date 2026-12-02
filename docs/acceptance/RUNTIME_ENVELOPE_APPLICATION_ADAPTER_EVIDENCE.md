@@ -15,20 +15,19 @@
 
 - `createRuntimeEnvelope` 由服务端身份组装回合信封：`schemaVersion`、组织、工作区、用户、应用键、会话、Run、父 Run、请求键、purpose、版本指纹、能力、预算和截止时间。`userId`、`organizationId`、`requestKey` 和 `purpose` 不从 `input` 读取。信封冻结。Trace 上的 `runtimeEnvelope` 不重复放入候选人输入。
 - purpose 只接受服务端显式值。评测调用传入 `EVALUATION`。`allowDraftVersion` 且没有显式 purpose 时是 `DRAFT_TEST`。客户端把 `application` 写成评测或录制，不会改变 purpose。`RECORDED_IMPORT` 在解析适配器之前拒绝，不创建 Run。
-- 结构化事件写在原有 `turn.start` / `turn.end` / `run.failed` / `run.cancelled` 的 payload 里。结束、取消、时限耗尽、Provider 已请求但结果未知可以区分。时限和结果未知仍把 Run 记为 `FAILED`；取消仍是 `CANCELLED`。配置运行里原来的两句时限错误和「模型流未完整结束」改为对应异常子类，HTTP 仍是 409。
+- 结构化事件写在原有 `turn.start` / `turn.end` / `run.failed` / `run.cancelled` 的 payload 里。结束、取消、时限耗尽、Provider 已请求但结果未知可以区分。时限和结果未知仍把 Run 记为 `FAILED`；取消仍是 `CANCELLED`。配置运行里原来的两句时限错误和「模型流未完整结束」改为对应异常子类，HTTP 仍是 409。流式检查点自己抛出的取消或 Trace 错误会原样继续抛出，不会改记成 Provider 结果未知。
 - `ApplicationAdapterRegistry` 把 `legacy-sse-bridge` 和 `interview-turn` 指到同一个 Interview 回合适配器。未知 id 在 `startExternalRun` 之前拒绝。适配器只返回命令：固定版本、已批准策略和关联键。桥用认证用户 id 调运行时，并只写 `application_runs`。完成时只回写 `{ response }`。
 - 没有新表、公开 API、权限模型或插件加载。旧练习控制器的方法签名没有改。
 
 ## 本轮实际验证
 
-工作目录 `apps/api`：
+工作目录 `apps/api`。审查意见改完后实际重跑：
 
-- `pnpm exec jest` 上述 9 个文件，9 个套件 / 150 项通过。覆盖信封与事件合同、应用适配器、注册表、运行时服务、Interview 桥、外部 Run 初始化、结果边界、配置运行和评测服务。
-- 另一次 `pnpm exec jest`：`agent-lifecycle.spec.ts`、`interview.sse.spec.ts`、`interview-flow.replay.spec.ts`，3 个套件 / 21 项通过。
 - `pnpm exec tsc --noEmit` 通过。
-- `pnpm exec eslint src --max-warnings 0` 通过。
+- 改动文件 `eslint --max-warnings 0` 通过。此前全量 `eslint src --max-warnings 0` 也通过，那次还不包含检查点失败原因的修正。
+- `pnpm exec jest` 13 个文件、13 个套件 / 176 项通过。覆盖信封与事件、应用适配器、注册表、运行时、Interview 桥、外部 Run、结果边界、配置流、配置运行、评测、生命周期和练习 SSE。其中包含：检查点取消和 Trace 失败保持原错误，Provider 流中断仍是结果未知。
 
-这些是合成单测。两次 Jest 合计 12 个套件 / 171 项，都是这次实际跑过的。
+这些是合成单测。
 
 ## 未跑
 

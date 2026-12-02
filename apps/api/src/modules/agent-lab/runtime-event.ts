@@ -24,7 +24,7 @@ export type RuntimeStructuredEvent = {
 };
 
 export class RuntimeDeadlineExceededError extends ConflictException {
-  readonly reportedResult: unknown;
+  reportedResult: unknown;
   constructor(message: string, reportedResult?: unknown) {
     super(message);
     this.reportedResult = reportedResult;
@@ -32,7 +32,7 @@ export class RuntimeDeadlineExceededError extends ConflictException {
 }
 
 export class RuntimeProviderResultUnknownError extends ConflictException {
-  readonly reportedResult: unknown;
+  reportedResult: unknown;
   constructor(message: string, reportedResult?: unknown) {
     super(message);
     this.reportedResult = reportedResult;
