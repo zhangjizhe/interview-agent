@@ -4,7 +4,7 @@ Current focused phase: open-source SaaS slice 3, candidate golden-chain dual evi
 
 ## Open prioritized work
 
-- P0 第三片（2026-12-02，`cursor/golden-dual-evidence-85c2`，未合并）：合成工程链与真实模型质量分开记录。聚焦 `FIXTURE_BROWSER_SCOPE=golden` 的现有隔离脚本第二次退出码 0，含本人 `/usage`；第一次失败是本机防火墙残留。Lab 浏览器、策略浏览器、两个题目展示探针、lint、全量 Jest 和部署未跑。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
+- P0 第三片（2026-12-02，`cursor/golden-dual-evidence-85c2`，未合并）：合成工程链与真实模型质量分开记录。聚焦 `FIXTURE_BROWSER_SCOPE=golden` 的现有隔离脚本第二次退出码 0，含本人 `/usage`；第一次失败是本机防火墙残留。本机聚焦范围不含 Lab/策略浏览器和两个题目展示探针。远端 run `46835025837` 五项 success，完整隔离作业覆盖了这些现有探针。部署未跑。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
 
 - P0 第二片（2026-12-02，已合入 `265302387444fc218d931e24dbc158f3a6c8c77d` / PR #86）：README、CONTRIBUTING、SECURITY 与 `.env.example` 按当前代码说明本机 Compose。当时没有启动容器。支付、订阅和商用验收仍未做。
 

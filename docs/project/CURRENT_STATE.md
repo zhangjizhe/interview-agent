@@ -4,7 +4,8 @@
 - **源码已核对**：隔离入口仍是 `scripts/ci/verify-built-api.sh`、`scripts/ci/verify-golden-interview.mjs` 和 `apps/web/e2e/golden-interview-loop.mjs`。API 探针原来只数账本，没有读公开的 `GET /api/usage/summary`。浏览器探针在第一片已经会读本人 `/usage`。
 - **本轮改动**：API 探针补上与浏览器一致的本人用量读取：次数等于两条 `INTERVIEW_START`，种子 free 计划剩余 1 场；费用不是 `known` 时必须为 null。没有改评分、准备度或评测校准，没有新验收体系。
 - **本轮实际验证**：离线黄金合同 10 项通过。聚焦命令 `FIXTURE_BROWSER_SCOPE=golden` 第一次因本机旧 iptables-legacy `FORWARD DROP` 使 Milvus 连不上 etcd，退出码 1。清掉该主机残留后，同一条现有脚本退出码 0：Built API smoke 136/136、API 黄金探针（含用量）、浏览器黄金链（含本人用量和固定合成分 45/80/62.5）、合成 SMTP、Redis 故障、PostgreSQL 与向量恢复。证据见 [双证据记录](../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md)。
-- **未跑**：Lab 浏览器套件、候选人策略浏览器套件、题目展示的两个独立探针、全量 API Jest、lint、typecheck、依赖审计、部署。**本片没有跑真实模型质量**；没有供应商密钥，隔离网络也不访问外网。
+- **远端 CI**：run `46835025837`，提交 `79fa091`，五项 success。`docker-build-test` 日志含完整隔离范围：45 行 presentation persistence、API/浏览器黄金链与本人用量、策略与 Lab 浏览器、以及恢复演练。`externalModelWork` 为 false。`lint-type-test` 结论为 success；未从该日志另抄 Jest 总数。
+- **未跑**：部署和公网。**本片没有跑真实模型质量**；没有供应商密钥，隔离网络也不访问外网。
 - **边界**：工程链退出码 0 不是学习效果，也不是商用验收。整包仍是 NOT_ACCEPTED。45/80/62.5 是合成阶段的固定输入结果。
 
 2026-12-02 开源 SaaS 第二片：对外自托管包装（已合入 `265302387444fc218d931e24dbc158f3a6c8c77d` / PR #86；实现分支 `cursor/self-host-packaging-2045`，未部署）：

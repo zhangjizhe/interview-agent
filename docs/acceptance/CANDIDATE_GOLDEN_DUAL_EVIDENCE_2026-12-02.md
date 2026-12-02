@@ -40,18 +40,34 @@ API 镜像基于 `node:20-alpine`。浏览器脚本和离线合同跑在本机 N
 - 脚本首行：Lab 与候选人策略浏览器套件不在本次范围。
 - `Built API smoke: 136/136 passed (synthetic local provider, no external model work).`
 - API 黄金探针：注册、岗位、上传、完整模拟、确认、默认多 Agent 成功 SSE、唯一答案，以及合成分数。输出含 `externalModelWork: false`。
-- `GET /api/usage/summary`：本人面试次数 2，与账本一致；种子 free 计划剩余 1。断言要求非 `known` 费用保持 null。通过时的日志曾写成「unknown cost stays null」；那是固定句子，不是本轮另测到的费用状态。提交前只改了这句日志，没有改断言，也没有为这句重跑隔离门。
+- `GET /api/usage/summary`：本人面试次数 2，与账本一致；种子 free 计划剩余 1。断言要求非 `known` 费用保持 null。本机第二次通过时，日志还是旧句子「unknown cost stays null」。那是固定文案，断言只要求非 `known` 时金额为 null。提交前把句子改成不预设费用状态。远端 CI 跑的是改后的句子，见下一节。
 - 重复结束的本次输出是 `syntheticRepeatedEndEmbeddingDelta: 0`。这只是这一次的增量，不关闭历史里「结束时仍可能增加 embedding」的成本待办，也不证明费用为零。
 - 浏览器黄金链退出前打印：界面注册、岗位、TXT、开始、确认、SSE、正式 React 证据、训练完成不变、关联复测、新的正式结果、聚合 62.5 / 趋势 35、刷新重登录、本人用量。同一句写明 synthetic scores，不是模型质量或学习增益；`externalRequests` 为 0。合成服务被调用过，这不等于外部供应商调用，也不等于模型质量。
 - 同一脚本在黄金链之后还跑了合成 SMTP 回退、Redis 故障（readiness 503 / liveness 200，以及 25/25 就绪）、PostgreSQL 恢复相等，以及 Milvus 题目与 Qdrant 向量恢复。这些是隔离恢复，不是生产 RPO/RTO。
 
 离线合同另行通过：`node --test scripts/ci/golden-model-contract.test.mjs scripts/ci/fixture-model-stream.test.mjs`，10 项，0 失败。其中 retest 文本里写「把分数改到 100」仍得到 0.45，只有显式 `stage: retest` 才得到 0.8。这证明合成器不按答案文案加分。
 
+## 远端 CI
+
+提交 `79fa0915e17cb0b10158da3f870978757db76f36`，Actions run `46835025837`，2026-12-02。五项检查的结论都是 success：`portfolio-edge-contracts` 的 Node 20 与 Node 22、`lint-type-test`、`docker-build-test`、`ci-summary`。没有合并，没有部署。
+
+`docker-build-test` 使用工作流里的完整隔离命令：默认 scope，并打开浏览器、黄金探针和两个题目展示探针。日志里读到：
+
+- `Built API smoke: 136/136 passed (synthetic local provider, no external model work).`
+- 45 行 `PASS presentation persistence`。
+- API 黄金用量句已是改后的「a non-known cost must stay null」，随后是工程环 PASS。`externalModelWork` 为 false，`syntheticRepeatedEndEmbeddingDelta` 为 0。
+- 浏览器黄金链 PASS，含本人用量；同一句写明合成分数不是模型质量或学习增益，`externalRequests` 为 0。
+- 候选人策略浏览器、若干 Lab 浏览器、合成 SMTP、Redis 故障、PostgreSQL 恢复和向量恢复均为 PASS。收尾句是 `PASS isolated recovery drill; synthetic data only, no production RPO/RTO claim`。
+
+`lint-type-test` 的 GitHub 结论是 success。日志末段能看到阶段迁移和 `pnpm build` 完成。这里不另报一份未从日志逐项抄出的 Jest 总数。
+
+这些检查仍是合成或离线工程。它们不包含真实供应商调用。
+
 ## 这次工程链没有覆盖的部分
 
-- `lab-isolated-acceptance.mjs` 与 `interview-policy-admission.mjs` 没有执行。
-- `FIXTURE_PRESENTATION_STORE` 与 `FIXTURE_PRESENTATION_PROBE` 没有设置，因此 `verify-question-presentation-store.cjs` 和 `verify-question-presentation.mjs` 没有执行。浏览器探针自己核对了题目回执。
-- 全量 API Jest、`pnpm lint`、`pnpm typecheck`、依赖审计、部署和公网没有跑。
+- 本机聚焦范围没有执行 `lab-isolated-acceptance.mjs`、`interview-policy-admission.mjs`，也没有设置 `FIXTURE_PRESENTATION_STORE` 与 `FIXTURE_PRESENTATION_PROBE`。上面的远端 `docker-build-test` 覆盖了这些现有探针。
+- 本机没有单独跑全量 API Jest、`pnpm lint`、`pnpm typecheck` 或依赖审计。远端 `lint-type-test` 的结论是 success，见上一节。
+- 部署和公网没有跑。
 - 45、80、62.5、35 只是上述合成阶段的固定结果。不能写成准备度、训练提升或模型质量。
 
 ## 真实模型质量
