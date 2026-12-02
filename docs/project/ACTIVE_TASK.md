@@ -1,8 +1,8 @@
 # Active task
 
-2026-12-02 — 开源 SaaS 第二片：对外自托管包装。分支 `cursor/self-host-packaging-2045`，从已合入的 `a83c5ad`（PR #85）开出。范围是 README、CONTRIBUTING、SECURITY、示例环境变量和必要的项目文档。本片通过不等于产品交付，整包仍 NOT_ACCEPTED。不要合并；不要部署。支付、订阅、黄金链、真实模型和依赖豁免都不在本片。
+2026-12-02 — 开源 SaaS 第三片：候选人黄金链双证据。分支 `cursor/golden-dual-evidence-85c2`，从已合入的 `265302387444fc218d931e24dbc158f3a6c8c77d`（PR #86）开出。只把合成工程链和真实模型质量分开举证。聚焦隔离脚本已退出码 0；本片没有跑真实模型质量。整包仍 NOT_ACCEPTED。不要合并；不要部署；不要写依赖审计豁免。
 
-第一片的候选人 `/usage` 与练习配额已在 `a83c5ad` 合入 main。费用对账仍开放，见 TASKS.md。
+证据：../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。第一片用量在 `a83c5ad`，第二片自托管说明在 `2653023`。费用对账仍开放，见 TASKS.md。
 
 2026-11-19 — Read-only reconciliation of user-reported nine-CNY Qwen consumption on the prior day.
 

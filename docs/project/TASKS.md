@@ -1,12 +1,14 @@
 # Tasks
 
-Current focused phase: open-source SaaS slice 2, public self-host packaging, on `cursor/self-host-packaging-2045`, from merged `a83c5ad`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: open-source SaaS slice 3, candidate golden-chain dual evidence, on `cursor/golden-dual-evidence-85c2`, from merged `265302387444fc218d931e24dbc158f3a6c8c77d`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
 
 ## Open prioritized work
 
-- P0 第二片（2026-12-02，`cursor/self-host-packaging-2045`，未合并）：README、CONTRIBUTING、SECURITY 与 `.env.example` 按当前代码说明本机 Compose、变量名和缺口。Compose v2.32.4 的 `config --quiet` 已在临时 `.env` 上核对，容器没有启动。lint、测试、镜像构建和部署未跑。支付、订阅、黄金链和商用验收仍未做。
+- P0 第三片（2026-12-02，`cursor/golden-dual-evidence-85c2`，未合并）：合成工程链与真实模型质量分开记录。聚焦 `FIXTURE_BROWSER_SCOPE=golden` 的现有隔离脚本第二次退出码 0，含本人 `/usage`；第一次失败是本机防火墙残留。Lab 浏览器、策略浏览器、两个题目展示探针、lint、全量 Jest 和部署未跑。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
 
-- P0 第一片（2026-12-02，已合入 `a83c5ad` / PR #85）：登录用户可打开 `/usage`，数字来自本人 UsageLedger / SessionCost / 成功 EvaluationRun。`POST /api/interview/start` 超限返回 429，带剩余额度和北京时间重置时间。未知费用不是 0。合入前的本机 lint、typecheck、相关 Jest 和 Web Vitest 记录见 CURRENT_STATE。隔离浏览器门、全量 API Jest、真实模型和部署当时未跑。支付、订阅、黄金链和商用验收仍未做。
+- P0 第二片（2026-12-02，已合入 `265302387444fc218d931e24dbc158f3a6c8c77d` / PR #86）：README、CONTRIBUTING、SECURITY 与 `.env.example` 按当前代码说明本机 Compose。当时没有启动容器。支付、订阅和商用验收仍未做。
+
+- P0 第一片（2026-12-02，已合入 `a83c5ad` / PR #85）：登录用户可打开 `/usage`，数字来自本人 UsageLedger / SessionCost / 成功 EvaluationRun。`POST /api/interview/start` 超限返回 429，带剩余额度和北京时间重置时间。未知费用不是 0。合入前的本机 lint、typecheck、相关 Jest 和 Web Vitest 记录见 CURRENT_STATE。隔离浏览器门、全量 API Jest、真实模型和部署当时未跑。支付、订阅和商用验收仍未做。合成黄金链见第三片，真实模型仍未跑。
 
 - P1 候选人练习界面已有一轮视觉收口（2026-12-02，`cursor/practice-ui-polish-11ba`）：首页 / 练习 / 记录 / 训练 / 评价 / 作答房间共用工作室样式。Web 472 项测试与类型检查通过。同一分支把挡住生产审计的 `cross-spawn` 7.0.6、`react-router` 7.18.4、`ws` 5.2.5 升到官方补丁 7.1.2 / 7.18.5 / 5.2.8，未写豁免。开发依赖 `jsdom` 的 `ws` 8.21.0 仍低于 GHSA-37g9-w4hg-h9qr 的 8.23.0，不在生产审计范围内。这不是商业设计放行；路由状态、键盘、长文本、真机和真实旅程仍未验收。
 
