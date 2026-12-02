@@ -119,20 +119,23 @@ export function ControlledEvolutionWorkspace() {
     queryKey: ['registry-agents'],
     queryFn: () => api('/agent-lab/agents'),
   });
+  // The catalog can arrive before the effect commits the default id. Reads use the
+  // same agent the effect will store, so the evaluation list does not wait a frame.
+  const activeAgentId = agentId || agents.data?.[0]?.id || '';
   useEffect(() => {
     if (!agentId && agents.data?.[0]) setAgentId(agents.data[0].id);
   }, [agentId, agents.data]);
 
   const versions = useQuery<AgentVersion[]>({
-    queryKey: ['registry-versions', agentId],
-    queryFn: () => api(`/agent-lab/agents/${agentId}/versions`),
-    enabled: Boolean(agentId),
+    queryKey: ['registry-versions', activeAgentId],
+    queryFn: () => api(`/agent-lab/agents/${activeAgentId}/versions`),
+    enabled: Boolean(activeAgentId),
   });
   const evaluations = useQuery<Evaluation[]>({
-    queryKey: ['registry-evaluations', agentId],
+    queryKey: ['registry-evaluations', activeAgentId],
     refetchInterval: (query) => query.state.data?.some(item => item.status === 'PENDING' || item.status === 'RUNNING') ? 2000 : false,
-    queryFn: () => api(`/agent-lab/agents/${agentId}/evaluations`),
-    enabled: Boolean(agentId),
+    queryFn: () => api(`/agent-lab/agents/${activeAgentId}/evaluations`),
+    enabled: Boolean(activeAgentId),
   });
   const evaluationDetails = useQuery<Evaluation>({
     queryKey: ['registry-evaluation-detail', selectedEvaluationId],
@@ -140,7 +143,7 @@ export function ControlledEvolutionWorkspace() {
     enabled: Boolean(selectedEvaluationId),
     refetchInterval: (query) => ['PENDING', 'RUNNING'].includes(query.state.data?.status || '') ? 2000 : false,
   });
-  useEffect(() => { setSelectedEvaluationId(''); }, [agentId]);
+  useEffect(() => { setSelectedEvaluationId(''); }, [activeAgentId]);
   const datasets = useQuery<any[]>({
     queryKey: ['registry-datasets'],
     queryFn: () => api('/agent-lab/datasets'),
@@ -155,7 +158,7 @@ export function ControlledEvolutionWorkspace() {
     queryFn: () => api('/agent-lab/evaluators'),
   });
 
-  const selectedAgent = agents.data?.find((agent) => agent.id === agentId);
+  const selectedAgent = agents.data?.find((agent) => agent.id === activeAgentId);
   const failedEvaluations = useMemo(
     () => (evaluations.data || []).filter((item) => item.status === 'COMPLETED' && item.failedCases > 0),
     [evaluations.data],
@@ -179,8 +182,8 @@ export function ControlledEvolutionWorkspace() {
   const refresh = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['registry-agents'] }),
-      queryClient.invalidateQueries({ queryKey: ['registry-versions', agentId] }),
-      queryClient.invalidateQueries({ queryKey: ['registry-evaluations', agentId] }),
+      queryClient.invalidateQueries({ queryKey: ['registry-versions', activeAgentId] }),
+      queryClient.invalidateQueries({ queryKey: ['registry-evaluations', activeAgentId] }),
     ]);
   };
 
@@ -280,7 +283,7 @@ export function ControlledEvolutionWorkspace() {
     onError: (error: Error) => setFeedback(error.message),
   });
   const generate = useMutation({
-    mutationFn: () => api(`/agent-lab/agents/${agentId}/evolution/candidates`, {
+    mutationFn: () => api(`/agent-lab/agents/${activeAgentId}/evolution/candidates`, {
       method: 'POST',
       body: JSON.stringify({ sourceEvaluationId }),
     }),
@@ -295,8 +298,8 @@ export function ControlledEvolutionWorkspace() {
   const runEvaluation = useMutation({
     mutationFn: async (versionId: string) => {
       const payload = { agentVersionId: versionId, datasetId, evaluatorId, repeatCount, maxEstimatedCostCny };
-      const request = acquireEvaluationRequest({ agentId, ...payload });
-      const result = await api(`/agent-lab/agents/${agentId}/evaluations`, {
+      const request = acquireEvaluationRequest({ agentId: activeAgentId, ...payload });
+      const result = await api(`/agent-lab/agents/${activeAgentId}/evaluations`, {
         method: 'POST', body: JSON.stringify({ ...payload, requestKey: request.requestKey }),
       });
       const receipt = requireEvaluationReceipt(result);
@@ -313,7 +316,7 @@ export function ControlledEvolutionWorkspace() {
   const compare = useMutation({
     mutationFn: async () => {
       const query = new URLSearchParams({ datasetId, evaluatorId });
-      const result = await api(`/agent-lab/agents/${agentId}/evolution/candidates/${candidateVersionId}/comparison?${query}`);
+      const result = await api(`/agent-lab/agents/${activeAgentId}/evolution/candidates/${candidateVersionId}/comparison?${query}`);
       if (result.datasetId !== datasetId || result.evaluatorId !== evaluatorId) throw new Error('比较结果与当前资产不一致，请重新比较。');
       return result;
     },
@@ -328,16 +331,16 @@ export function ControlledEvolutionWorkspace() {
   });
   const checkFirstRelease = useMutation({
     mutationFn: async () => {
-      const gate = await api(`/agent-lab/agents/${agentId}/versions/${candidateVersionId}/release-gate`);
+      const gate = await api(`/agent-lab/agents/${activeAgentId}/versions/${candidateVersionId}/release-gate`);
       if (gate.expectedCurrentVersionId !== null) throw new Error('基线已改变，请刷新后执行同集对比。');
-      return { gate, agentId, versionId: candidateVersionId };
+      return { gate, agentId: activeAgentId, versionId: candidateVersionId };
     },
     onMutate: () => setFirstReleaseGate(null),
     onSuccess: result => { setFirstReleaseGate(result); setFeedback(`首次发布门禁：${result.gate.outcome.reason}`); },
     onError: (error: Error) => { setFirstReleaseGate(null); setFeedback(error.message); },
   });
   const publish = useMutation({
-    mutationFn: () => api(`/agent-lab/agents/${agentId}/versions/${candidateVersionId}/publish`, { method: 'POST' }),
+    mutationFn: () => api(`/agent-lab/agents/${activeAgentId}/versions/${candidateVersionId}/publish`, { method: 'POST' }),
     onSuccess: async () => {
       setFeedback('管理员发布完成，该版本已成为当前正式版本。');
       setFirstReleaseGate(null);
@@ -348,7 +351,7 @@ export function ControlledEvolutionWorkspace() {
   });
 
   const activeEvaluation = evaluations.data?.some(item => item.status === 'PENDING' || item.status === 'RUNNING');
-  useEffect(() => { setComparison(null); setFirstReleaseGate(null); }, [agentId, candidateVersionId, datasetId, evaluatorId, repeatCount, maxEstimatedCostCny, selectedAgent?.currentVersion?.id, activeEvaluation]);
+  useEffect(() => { setComparison(null); setFirstReleaseGate(null); }, [activeAgentId, candidateVersionId, datasetId, evaluatorId, repeatCount, maxEstimatedCostCny, selectedAgent?.currentVersion?.id, activeEvaluation]);
 
   const busy = Boolean(activeEvaluation) || bootstrap.isPending || bootstrapReleaseDataset.isPending || createDataset.isPending || createEvaluator.isPending || addCase.isPending || freezeDataset.isPending || approveDataset.isPending || generate.isPending || runEvaluation.isPending || compare.isPending || checkFirstRelease.isPending || publish.isPending;
 
@@ -416,9 +419,9 @@ export function ControlledEvolutionWorkspace() {
     </details>
 
     <div className="lab-form-grid">
-      <label>Agent<select value={agentId} disabled={busy} onChange={(event) => { setAgentId(event.target.value); setCandidateVersionId(''); setSourceEvaluationId(''); setComparison(null); }}><option value="">选择 Agent</option>{agents.data?.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.currentVersion?.version || '无当前版本'}</option>)}</select></label>
+      <label>Agent<select value={activeAgentId} disabled={busy} onChange={(event) => { setAgentId(event.target.value); setCandidateVersionId(''); setSourceEvaluationId(''); setComparison(null); }}><option value="">选择 Agent</option>{agents.data?.map((agent) => <option key={agent.id} value={agent.id}>{agent.name} · {agent.currentVersion?.version || '无当前版本'}</option>)}</select></label>
       <label>失败评测<select value={sourceEvaluationId} onChange={(event) => setSourceEvaluationId(event.target.value)}><option value="">选择失败评测</option>{failedEvaluations.map((item) => <option key={item.id} value={item.id}>{item.agentVersion.version} · {item.dataset.name} · 失败 {item.failedCases}</option>)}</select></label>
-      <button onClick={() => generate.mutate()} disabled={busy || !agentId || !sourceEvaluationId}>生成草稿候选</button>
+      <button onClick={() => generate.mutate()} disabled={busy || !activeAgentId || !sourceEvaluationId}>生成草稿候选</button>
     </div>
 
     <div className="lab-form-grid">
@@ -436,7 +439,7 @@ export function ControlledEvolutionWorkspace() {
       <button onClick={() => runEvaluation.mutate(candidateVersionId)} disabled={busy || !candidateVersionId || !datasetId || !evaluatorId || !releaseEvidenceReady}>评测候选</button>
       <button onClick={() => compare.mutate()} disabled={busy || !selectedAgent?.currentVersion || !candidateVersionId || !datasetId || !evaluatorId}>同集对比</button>
       {selectedAgent && !selectedAgent.currentVersion && <button onClick={() => checkFirstRelease.mutate()} disabled={busy || !candidateVersionId}>核验首次发布门禁</button>}
-      <button onClick={() => publish.mutate()} disabled={busy || (selectedAgent?.currentVersion ? comparison?.releaseRecommendation !== 'APPROVE' : !(firstReleaseGate?.agentId === agentId && firstReleaseGate?.versionId === candidateVersionId && firstReleaseGate?.gate.outcome.allowed === true))}>管理员发布</button>
+      <button onClick={() => publish.mutate()} disabled={busy || (selectedAgent?.currentVersion ? comparison?.releaseRecommendation !== 'APPROVE' : !(firstReleaseGate?.agentId === activeAgentId && firstReleaseGate?.versionId === candidateVersionId && firstReleaseGate?.gate.outcome.allowed === true))}>管理员发布</button>
     </div>
 
     {selectedDataset && !releaseEvidenceReady && <p className="lab-feedback">发布评测要求 Dataset 已冻结、至少 10 个带完整业务切片的 Case，并由管理员逐条审查批准。</p>}
@@ -480,7 +483,7 @@ export function ControlledEvolutionWorkspace() {
         {evaluationDetails.data.results?.map(result => <article key={result.id}>
           <h4>{result.datasetCase?.key || result.id} · {result.passed ? '通过' : '未通过'}</h4>
           {result.failureMessage && <p className="evolution-rejection">{result.failureMessage}</p>}
-          <EvaluationRunLinks key={`${agentId}:${selectedEvaluationId}:${result.id}`} result={result} agentId={agentId} versionId={evaluationDetails.data!.agentVersion.id} />
+          <EvaluationRunLinks key={`${activeAgentId}:${selectedEvaluationId}:${result.id}`} result={result} agentId={activeAgentId} versionId={evaluationDetails.data!.agentVersion.id} />
           {result.evidence?.samples?.map((sample, index) => <section key={index} aria-label={`样本 ${index + 1} 断言`}>
             <h5>样本 {index + 1}</h5>
             {!sample.assertions?.length && <p>该样本未记录业务断言，不表示通过。</p>}

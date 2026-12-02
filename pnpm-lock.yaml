@@ -24,6 +24,8 @@ overrides:
   mongoose@9: 9.7.2
   follow-redirects: 1.16.1
   zod@4: 4.6.6
+  cross-spawn@7: 7.1.2
+  ws@5: 5.2.8
 
 patchedDependencies:
   braces@3.0.3:
@@ -82,19 +84,19 @@ importers:
     dependencies:
       '@langchain/core':
         specifier: ^1.1.48
-        version: 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+        version: 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       '@langchain/langgraph':
         specifier: ^1.3.6
-        version: 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
+        version: 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
       '@langchain/langgraph-checkpoint':
         specifier: ^1.1.1
-        version: 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))
+        version: 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))
       '@langchain/langgraph-checkpoint-postgres':
         specifier: ^1.0.3
-        version: 1.0.3(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)))
+        version: 1.0.3(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)))
       '@langchain/openai':
         specifier: ^1.4.7
-        version: 1.5.1(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(ws@5.2.5)
+        version: 1.5.1(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(ws@5.2.8)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
         version: 1.32.1(@cfworker/json-schema@4.1.1)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
@@ -133,7 +135,7 @@ importers:
         version: 0.14.4
       deepagents:
         specifier: ^1.9.0
-        version: 1.10.5(@opentelemetry/api@1.9.1)(langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.5)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
+        version: 1.10.5(@opentelemetry/api@1.9.1)(langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.8)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
       helmet:
         specifier: ^8.3.0
         version: 8.3.0
@@ -142,7 +144,7 @@ importers:
         version: 5.11.1
       langchain:
         specifier: ^1.4.4
-        version: 1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.5)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
+        version: 1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.8)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
       langfuse:
         specifier: ^3.0.0
         version: 3.38.20
@@ -154,7 +156,7 @@ importers:
         version: 10.3.1
       openai:
         specifier: ^4.20.0
-        version: 4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
+        version: 4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
       pdf-parse:
         specifier: ^1.1.1
         version: 1.1.4
@@ -253,8 +255,8 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
       react-router-dom:
-        specifier: 7.18.4
-        version: 7.18.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: 7.18.5
+        version: 7.18.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       zustand:
         specifier: ^4.4.7
         version: 4.5.7(@types/react@18.3.31)(react@18.3.1)
@@ -3319,8 +3321,8 @@ packages:
   create-require@1.1.1:
     resolution: {integrity: sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-tree@2.3.1:
@@ -4133,7 +4135,7 @@ packages:
   isomorphic-ws@4.0.1:
     resolution: {integrity: sha512-BhBvN2MBpWTaSHdWRb/bwdZJ1WaehQ2L1KngkCkfLUGF0mAWAT1sQUQacEmQ0jXkFw/czDXPNQSL5u2/Krsz1w==}
     peerDependencies:
-      ws: '*'
+      ws: 5.2.8
 
   istanbul-lib-coverage@3.2.2:
     resolution: {integrity: sha512-O8dpsF+r0WV/8MNRKfnmrtCWhuKjxrq2w+jpzBL5UZKTi2LeVWnWOmWRxFlesJONmc+wLAGvKQZEOanko0LFTg==}
@@ -5154,15 +5156,15 @@ packages:
     resolution: {integrity: sha512-z6F7K9bV85EfseRCp2bzrpyQ0Gkw1uLoCel9XBVWPg/TjRj94SkJzUTGfOa4bs7iJvBWtQG0Wq7wnI0syw3EBQ==}
     engines: {node: '>=0.10.0'}
 
-  react-router-dom@7.18.4:
-    resolution: {integrity: sha512-yrfmJHIpDG7taCpqKjT1G5B6q3O2K+RN8/fgNf0lTjCwiPbQ0ei6vXX9ZjQR+7ld8Tr7Z5xmyMnZ8YJrphWQUw==}
+  react-router-dom@7.18.5:
+    resolution: {integrity: sha512-9HcfDMU6JJ/fp6gJZYGwNE6RknVGS4kBjH1HkNw959mCJi70TVwdipQWv2FEol9uGpi+SZTFtVpJPtEQfayeOw==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
 
-  react-router@7.18.4:
-    resolution: {integrity: sha512-PUPQcMhMGRAslLcvtlPz/kmzBEWPhLdgLFrL7pLNepBL6dX0lWj4WD2cUYVgYCuT3jxvghYFg81cDTj44DhetQ==}
+  react-router@7.18.5:
+    resolution: {integrity: sha512-dTgvcXDOrLPrlLHrcZAqWveiK1hMSqN+rGAJzegP8HtmNkfRxOoshGWBNX3ZJ0cZjOHkRdlUJtaIhZMLLyGyPw==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       react: '>=18'
@@ -6038,8 +6040,8 @@ packages:
     resolution: {integrity: sha512-+QU2zd6OTD8XWIJCbffaiQeH9U73qIqafo1x6V1snCWYGJf6cVE0cDR4D8xRzcEnfI21IFrUPzPGtcPf8AC+Rw==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
-  ws@5.2.5:
-    resolution: {integrity: sha512-G0gACQIjFmv7NqpaOAXEpe9nEtRYD6ZCy2Ip/B4EzR08qEwnf/wYJoQd3cjosPdnJsHkeh0j2tzOaIBZIOC1yA==}
+  ws@5.2.8:
+    resolution: {integrity: sha512-1uiA1nkfmkDNNEvLlBWhjbjVykN+sgSdYGzxkx/3FZAuoh9HP3SoCLD+nndVScRuaSOsNhtoZTnthunngKkhRQ==}
     peerDependencies:
       bufferutil: ^4.0.1
       utf-8-validate: ^5.0.2
@@ -7958,12 +7960,12 @@ snapshots:
 
   '@js-sdsl/ordered-map@4.4.2': {}
 
-  '@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)':
+  '@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)':
     dependencies:
       '@cfworker/json-schema': 4.1.1
       '@standard-schema/spec': 1.1.0
       js-tiktoken: 1.0.21
-      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       mustache: 4.2.0
       p-queue: 6.6.2
       zod: 4.6.6
@@ -7974,21 +7976,21 @@ snapshots:
       - openai
       - ws
 
-  '@langchain/langgraph-checkpoint-postgres@1.0.3(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)))':
+  '@langchain/langgraph-checkpoint-postgres@1.0.3(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)))':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
-      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
+      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))
       pg: 8.21.0
     transitivePeerDependencies:
       - pg-native
 
-  '@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))':
+  '@langchain/langgraph-checkpoint@1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
 
-  '@langchain/langgraph-sdk@1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@langchain/langgraph-sdk@1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       '@langchain/protocol': 0.0.16
       '@types/json-schema': 7.0.15
       p-queue: 9.3.0
@@ -7997,11 +7999,11 @@ snapshots:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
 
-  '@langchain/langgraph@1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))':
+  '@langchain/langgraph@1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
-      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))
-      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
+      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))
+      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@langchain/protocol': 0.0.16
       '@standard-schema/spec': 1.1.0
       zod: 3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)
@@ -8013,11 +8015,11 @@ snapshots:
       - svelte
       - vue
 
-  '@langchain/langgraph@1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)':
+  '@langchain/langgraph@1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
-      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))
-      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
+      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))
+      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@langchain/protocol': 0.0.16
       '@standard-schema/spec': 1.1.0
       zod: 4.6.6
@@ -8029,11 +8031,11 @@ snapshots:
       - svelte
       - vue
 
-  '@langchain/openai@1.5.1(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(ws@5.2.5)':
+  '@langchain/openai@1.5.1(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(ws@5.2.8)':
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       js-tiktoken: 1.0.21
-      openai: 6.44.0(ws@5.2.5)(zod@4.6.6)
+      openai: 6.44.0(ws@5.2.8)(zod@4.6.6)
       zod: 4.6.6
     transitivePeerDependencies:
       - ws
@@ -8049,7 +8051,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.0
       express: 5.2.1
@@ -9568,7 +9570,7 @@ snapshots:
 
   create-require@1.1.1: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -9632,14 +9634,14 @@ snapshots:
 
   deep-is@0.1.4: {}
 
-  deepagents@1.10.5(@opentelemetry/api@1.9.1)(langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.5)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))):
+  deepagents@1.10.5(@opentelemetry/api@1.9.1)(langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.8)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))):
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
-      '@langchain/langgraph': 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)
-      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
+      '@langchain/langgraph': 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)
+      '@langchain/langgraph-sdk': 1.9.23(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       fast-glob: 3.3.3
-      langchain: 1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.5)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
-      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      langchain: 1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.8)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))
+      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       micromatch: 4.0.8
       yaml: 2.9.0
       zod: 4.6.6
@@ -9864,7 +9866,7 @@ snapshots:
       '@types/estree': 1.0.9
       ajv: 6.15.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -9933,7 +9935,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -9945,7 +9947,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -10103,7 +10105,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   fork-ts-checker-webpack-plugin@9.1.0(typescript@5.9.3)(webpack@5.106.2):
@@ -10475,9 +10477,9 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic-ws@4.0.1(ws@5.2.5):
+  isomorphic-ws@4.0.1(ws@5.2.8):
     dependencies:
-      ws: 5.2.5
+      ws: 5.2.8
 
   istanbul-lib-coverage@3.2.2: {}
 
@@ -10945,12 +10947,12 @@ snapshots:
 
   kuler@2.0.0: {}
 
-  langchain@1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.5)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))):
+  langchain@1.5.0(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(ws@5.2.8)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))):
     dependencies:
-      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
-      '@langchain/langgraph': 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)
-      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5))
-      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5)
+      '@langchain/core': 1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
+      '@langchain/langgraph': 1.4.4(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(zod-to-json-schema@3.25.2(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(zod@4.6.6)
+      '@langchain/langgraph-checkpoint': 1.1.2(@langchain/core@1.2.0(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8))
+      langsmith: 0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8)
       zod: 4.6.6
     transitivePeerDependencies:
       - '@opentelemetry/api'
@@ -10972,13 +10974,13 @@ snapshots:
     dependencies:
       langfuse-core: 3.38.20
 
-  langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.5):
+  langsmith@0.7.10(@opentelemetry/api@1.9.1)(openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)))(ws@5.2.8):
     dependencies:
       p-queue: 6.6.2
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
-      openai: 4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
-      ws: 5.2.5
+      openai: 4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq))
+      ws: 5.2.8
 
   leven@3.1.0: {}
 
@@ -11263,7 +11265,7 @@ snapshots:
     dependencies:
       mimic-fn: 4.0.0
 
-  openai@4.104.0(ws@5.2.5)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)):
+  openai@4.104.0(ws@5.2.8)(zod@3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)):
     dependencies:
       '@types/node': 18.19.130
       '@types/node-fetch': 2.6.13
@@ -11273,14 +11275,14 @@ snapshots:
       formdata-node: 4.4.1
       node-fetch: 2.7.0
     optionalDependencies:
-      ws: 5.2.5
+      ws: 5.2.8
       zod: 3.25.76(patch_hash=lz6vf2stnp5pbmbzaxrjzti7hq)
     transitivePeerDependencies:
       - encoding
 
-  openai@6.44.0(ws@5.2.5)(zod@4.6.6):
+  openai@6.44.0(ws@5.2.8)(zod@4.6.6):
     optionalDependencies:
-      ws: 5.2.5
+      ws: 5.2.8
       zod: 4.6.6
 
   optionator@0.9.4:
@@ -11620,13 +11622,13 @@ snapshots:
 
   react-refresh@0.17.0: {}
 
-  react-router-dom@7.18.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
+  react-router-dom@7.18.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
-      react-router: 7.18.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react-router: 7.18.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
 
-  react-router@7.18.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
+  react-router@7.18.5(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
       cookie: 1.1.1
       react: 18.3.1
@@ -12108,11 +12110,11 @@ snapshots:
   thrift@0.23.0:
     dependencies:
       browser-or-node: 1.3.0
-      isomorphic-ws: 4.0.1(ws@5.2.5)
+      isomorphic-ws: 4.0.1(ws@5.2.8)
       node-int64: 0.4.0
       q: 1.5.1
       uuid: 13.0.2
-      ws: 5.2.5
+      ws: 5.2.8
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -12583,7 +12585,7 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@5.2.5:
+  ws@5.2.8:
     dependencies:
       async-limiter: 1.0.1
 
