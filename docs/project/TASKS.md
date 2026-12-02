@@ -4,7 +4,7 @@ Current focused phase: candidate practice UI polish. The earlier preparation wor
 
 ## Open prioritized work
 
-- P1 候选人练习界面已有一轮视觉收口（2026-12-02，`cursor/practice-ui-polish-11ba`）：首页 / 练习 / 记录 / 训练 / 评价 / 作答房间共用工作室样式。Web 472 项测试与类型检查通过。这不是商业设计放行；路由状态、键盘、长文本、真机和真实旅程仍未验收。
+- P1 候选人练习界面已有一轮视觉收口（2026-12-02，`cursor/practice-ui-polish-11ba`）：首页 / 练习 / 记录 / 训练 / 评价 / 作答房间共用工作室样式。Web 472 项测试与类型检查通过。同一分支把挡住生产审计的 `cross-spawn` 7.0.6、`react-router` 7.18.4、`ws` 5.2.5 升到官方补丁 7.1.2 / 7.18.5 / 5.2.8，未写豁免。开发依赖 `jsdom` 的 `ws` 8.21.0 仍低于 GHSA-37g9-w4hg-h9qr 的 8.23.0，不在生产审计范围内。这不是商业设计放行；路由状态、键盘、长文本、真机和真实旅程仍未验收。
 
 - P1 Reconcile reported nine-CNY / Kimi K3 consumption with Bailian/DashScope & Qwen platform API billing; exact date/model/amount & ApiKeyID statement remains missing. Local Nov18 records do not explain it; preserve unknown costs. Source-level direct embedding bypasses in `ResumeRAGService`, `KnowledgeBaseService`, and `MilvusLongTermMemory` were unified into `LlmGatewayService` on `feat/security-circuit-breaker-95` (`81ea23b`, undeployed); Node 20+ CI and container rollout remain pending. See ../acceptance/COST_RECONCILIATION_2026-11-18.md.
 

@@ -4,7 +4,8 @@
 - **源码已核对**：练习入口仍是 `HomePage` 的 `/`、`/practice`、`/interviews`，定向训练是 `TrainingPage`，正式评价是 `ReportPage`，作答房间是 `InterviewPage`。品牌名仍是「小面训练」，字体仍是系统字体，主色仍是 `#4f46c8`。
 - **本轮改动**：把首页、练习设置、面试记录、训练建议、正式评价和作答房间收到同一套工作室表面（卡片、按钮、间距、加载 / 空 / 错误状态）。去掉作答房间里的表情符号标题和「面试 #id」碎片。没有新增技能、分数或产品能力，准备度不足时仍显示「证据不足」。
 - **本轮实际验证**：`apps/web` Vitest 48 文件 / 472 用例通过，`tsc --noEmit` 通过，改动文件 ESLint `--max-warnings 0` 通过。Chrome 合成数据截图仅用于界面预览，不是真实候选人、真实模型或商用验收。
-- **远端 Product verification（run 46813802059，提交 `6df0a8a`）失败**：`pnpm audit --prod` 报 4 条未复核生产建议，锁文件未改：`cross-spawn` 7.0.6（GHSA-ghv9-86vm-4v8m，critical）、`react-router` 7.18.4（GHSA-2rq8-3rm6-2w8f、GHSA-qhgm-jj2j-75wj）、`ws` 5.2.5（GHSA-37g9-w4hg-h9qr）。同一 `main` 提交 `3c4f80b` 的上次 Product verification 曾通过，说明这是登记表更新，不是这次界面差异引入的依赖。未把它们写入豁免。另有 Agent Lab 合成浏览器在请求仍被挂起时，于 React 提交锁定前断言选择框已禁用；已改为等待锁定后再断言，不改 Lab 业务。
+- **生产漏洞已用官方补丁升级，未写入豁免**（2026-12-02，同一分支）：`cross-spawn` 7.0.6 → 7.1.2（GHSA-ghv9-86vm-4v8m，并带上 7.1.1 的后续 Windows 注入修复 GHSA-w3gc-668g-rf8f）；`react-router` / `react-router-dom` 7.18.4 → 7.18.5（GHSA-2rq8-3rm6-2w8f、GHSA-qhgm-jj2j-75wj，官方说明是服务端路由清单与 turbo-stream 解码，候选人端只使用客户端路由）；`ws` 5.2.5 → 5.2.8（GHSA-37g9-w4hg-h9qr）。本机 `node scripts/ci/security-audit.mjs` 通过，剩余 high 只有已复核的 zod 本地补丁。开发依赖 `jsdom` 仍使用 `ws` 8.21.0，同一 GHSA 的 8.x 修复线是 8.23.0，但它不在 `pnpm audit --prod` 里，没有为它改测试运行时。
+- **远端 Product verification（run 46813802059，提交 `6df0a8a`）失败**：当时锁文件仍是上述旧版本。Lab 浏览器竞态修复仍保留，不改 Lab 业务。新提交的远端检查在推送后另计，未在本记录里写成已通过。
 - **边界**：整包产品仍是 NOT_ACCEPTED / 未商用交付。未跑真实 Provider 或真机验收。
 
 2026-11-24 安全加固、多 Agent 链路缺陷修复与隔离全链路验收（分支 `feat/security-circuit-breaker-95`，本机隔离验证通过，未替换生产容器，未触碰 `.env`/真实 Token）：
