@@ -15,9 +15,9 @@
 ## 本轮改动
 
 - 隔离烟测增加 `scripts/ci/verify-session-isolation.mjs`。两个已登录合成用户互相访问练习会话、记忆路径、简历路径和使用量。插入的面试和 `INTERVIEW_START` 账本在断言后删除。
-- 练习创建把 `Idempotency-Key` 和请求指纹写进 `interviews`，唯一约束是组织 + 用户 + 键。相同键再次提交返回原来的面试，不第二次扣额度。键冲突只认 `startIdempotencyKey`，账本自己的唯一约束仍按额度故障处理。候选人三处创建入口保存同一次请求，直到成功、额度拒绝，或用户明确点「已核对，允许再次创建」。
+- 练习创建把 `Idempotency-Key` 和请求指纹写进 `interviews`，唯一约束是组织 + 用户 + 键。相同键再次提交返回原来的面试，不第二次扣额度。键冲突只认 `startIdempotencyKey`，账本自己的唯一约束仍按额度故障处理。未完成的创建回执放在该账号的 `localStorage`，关闭标签页后同一个浏览器仍能重放。另一个浏览器或设备没有这把键。候选人确认「已核对，允许再次创建」、创建成功或额度拒绝后才清掉。
 - `beginFinalEvaluation` 只把 `PENDING` 抢成 `RUNNING`。已经在跑或失败的最终运行返回 `inFlight`，结束接口返回 409，不把该运行标成失败，也不再派一次模型。已有正式报告的重复结束仍直接返回。
-- `deploy/edge/nginx-https.example.conf` 不接入 `docker-compose.yml`。80 重定向到 HTTPS，443 读取 `/etc/interview-edge/tls/` 下的证书。检查是 `scripts/ci/verify-https-edge.mjs`。
+- `deploy/edge/nginx-https.example.conf` 不接入 `docker-compose.yml`。80 重定向到 HTTPS，443 读取 `/etc/interview-edge/tls/` 下的证书，并把请求体上限设为 12 MiB，避免 nginx 默认 1 MiB 在 API 的 10 MiB 简历限制之前返回 413。检查是 `scripts/ci/verify-https-edge.mjs`。默认站点 `apps/web/nginx.conf` 仍没有这项上限。
 
 没有改评分、准备度、支付、依赖审计豁免，也没有部署。
 
@@ -39,7 +39,7 @@
 
 ## 仍开放
 
-- 不带 `Idempotency-Key` 的开始请求仍会新建一场并记账。这是旧客户端和直接调用的缺口，不是已关闭。
+- 不带 `Idempotency-Key` 的开始请求仍会新建一场并记账。这是旧客户端、直接调用，以及换了浏览器或设备之后的缺口，不是已关闭。同一个浏览器关闭标签页后，回执还在 `localStorage`。
 - 简历上传、题库文件/URL 导入、目标岗位重复创建、预览报告 `generate-report` 仍没有服务端幂等回执。
 - 最终评价失败后，重复结束不会自动再跑模型。没有报告时仍要人核对，本片没有加自动补评。
 - 第一次成功结束仍会尝试一次候选人画像写入。重复结束在报告已存在时提前返回。这不证明画像写入费用为零。

@@ -28,6 +28,7 @@ test('default compose stays loopback HTTP and the TLS example is not wired in', 
   assert.match(example, /ssl_certificate \/etc\/interview-edge\/tls\/fullchain\.pem;/);
   assert.match(example, /ssl_certificate_key \/etc\/interview-edge\/tls\/privkey\.pem;/);
   assert.match(example, /return 308 https:\/\//);
+  assert.match(example, /client_max_body_size 12m;/);
   assert.match(example, /not used by docker-compose\.yml/);
 });
 

@@ -8,6 +8,10 @@ import { confidenceLabel, formatUsageNote, getInterviewAction, quotaRefusalMessa
 import { getSession } from '../utils/auth';
 import { beginInterviewStart, clearInterviewStartReceipt, postPracticeStart, readInterviewStartReceipt, type PracticeStartBody } from '../utils/interview-start';
 
+function hasUnresolvedStart(userId: string, intentKey: string): boolean {
+  return Boolean(sessionStorage.getItem(intentKey) || readInterviewStartReceipt(userId));
+}
+
 interface ResumeSummary {
   id?: string;
   name?: string | null;
@@ -41,13 +45,13 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   const deletePending = useRef(false);
   const retryPending = useRef(false);
   const startIntentKey = `ia_interview_start_unresolved:${userId}`;
-  const [startUnresolved, setStartUnresolved] = useState(() => Boolean(sessionStorage.getItem(startIntentKey)));
+  const [startUnresolved, setStartUnresolved] = useState(() => hasUnresolvedStart(userId, startIntentKey));
   const startController = useRef<AbortController | null>(null);
   const viewScope = useRef<object>({});
   useEffect(() => {
     viewScope.current = {};
     setError(''); setMessage(''); setStarting(false); startPending.current = false;
-    setStartUnresolved(Boolean(sessionStorage.getItem(startIntentKey)));
+    setStartUnresolved(hasUnresolvedStart(userId, startIntentKey));
     return () => { viewScope.current = {}; startController.current?.abort(); };
   }, [view, startIntentKey]);
 

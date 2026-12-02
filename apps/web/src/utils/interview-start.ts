@@ -34,7 +34,7 @@ export function interviewStartReceiptStorageKey(userId: string): string {
 export function readInterviewStartReceipt(userId: string): PracticeStartReceipt | null {
   if (!userId) return null;
   try {
-    const parsed = JSON.parse(sessionStorage.getItem(interviewStartReceiptStorageKey(userId)) || 'null');
+    const parsed = JSON.parse(localStorage.getItem(interviewStartReceiptStorageKey(userId)) || 'null');
     if (!parsed || typeof parsed.key !== 'string' || !KEY_PATTERN.test(parsed.key)) return null;
     if (typeof parsed.fingerprint !== 'string' || parsed.fingerprint !== practiceStartFingerprint(parsed.body)) return null;
     return parsed as PracticeStartReceipt;
@@ -44,7 +44,9 @@ export function readInterviewStartReceipt(userId: string): PracticeStartReceipt 
 }
 
 export function clearInterviewStartReceipt(userId: string): void {
-  if (userId) sessionStorage.removeItem(interviewStartReceiptStorageKey(userId));
+  if (!userId) return;
+  localStorage.removeItem(interviewStartReceiptStorageKey(userId));
+  sessionStorage.removeItem(interviewStartReceiptStorageKey(userId));
 }
 
 function newStartKey(): string {
@@ -66,7 +68,11 @@ export function beginInterviewStart(userId: string, body: PracticeStartBody): { 
   }
   const key = newStartKey();
   const receipt: PracticeStartReceipt = { key, fingerprint, body };
-  sessionStorage.setItem(interviewStartReceiptStorageKey(userId), JSON.stringify(receipt));
+  try {
+    localStorage.setItem(interviewStartReceiptStorageKey(userId), JSON.stringify(receipt));
+  } catch {
+    // This attempt still sends the key. A browser that rejects storage cannot replay after the tab closes.
+  }
   return { key, body };
 }
 

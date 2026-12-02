@@ -3,6 +3,7 @@ import { beginInterviewStart, clearInterviewStartReceipt, postPracticeStart, rea
 
 afterEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -15,8 +16,11 @@ it('reuses one key for the same practice settings and blocks a different request
   expect(second).toEqual(first);
   expect(beginInterviewStart('owner', { ...full, mode: 'SKILL_PRACTICE', practiceSkillId: 'skill-1' })).toEqual({ blocked: true });
   expect(readInterviewStartReceipt('owner')?.key).toBe('key' in first ? first.key : '');
+  sessionStorage.clear();
+  expect(readInterviewStartReceipt('owner')?.key).toBe('key' in first ? first.key : '');
   clearInterviewStartReceipt('owner');
   expect(readInterviewStartReceipt('owner')).toBeNull();
+  expect(localStorage.getItem('ia_interview_start_receipt:owner')).toBeNull();
   const next = beginInterviewStart('owner', full);
   expect('key' in next && 'key' in first && next.key !== first.key).toBe(true);
 });

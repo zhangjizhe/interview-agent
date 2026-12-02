@@ -2,7 +2,7 @@
 
 2026-12-02 开源 SaaS 第四片：信任与发布门（分支 `cursor/trust-release-gate-efef`，基线 `86d4a43e8a3c2a2ba04a03947da2888a4d165329`，未合并、未部署）：
 - **源码已核对**：真实登录烟测原来只拒绝别人的目标岗位。练习开始的幂等键只在 Redis，候选人三个创建入口都没发送。重复结束在已有报告时会直接返回。默认 Compose 仍是 `127.0.0.1:5173` 明文。
-- **本轮改动**：烟测增加两个登录用户对练习会话、记忆、简历路径和使用量的互相拒绝，并在断言后删除合成行。开始请求把键和指纹写入 `interviews`，相同键不第二次扣 `INTERVIEW_START`。最终评价只抢占 `PENDING`，重叠运行不再派第二次模型。HTTPS 只增加未接入 Compose 的边缘示例。
+- **本轮改动**：烟测增加两个登录用户对练习会话、记忆、简历路径和使用量的互相拒绝，并在断言后删除合成行。开始请求把键和指纹写入 `interviews`，相同键不第二次扣 `INTERVIEW_START`。未完成回执留在该账号的 `localStorage`，关闭标签页后仍可重放；换浏览器不行。最终评价只抢占 `PENDING`，重叠运行不再派第二次模型。HTTPS 示例未接入 Compose，并把请求体上限设为 12 MiB。
 - **本轮实际验证**：相关 API Jest 3 套件 27 项、相关 Web Vitest 5 文件 48 项、API/Web `tsc --noEmit`、改动文件 ESLint 通过。`verify-https-edge.mjs` 通过，含本机 `nginx -t` 和临时证书的回环 TLS 握手。隔离脚本第二次退出码 0：Built API smoke 147/147，PostgreSQL 恢复比较通过，Milvus 题目与 Qdrant 向量恢复通过。第一次退出 127，是 `sudo` 找不到 `node`，发生在数据库比较之前，那次不算恢复通过。证据见 [信任与发布门](../acceptance/TRUST_RELEASE_GATE_2026-12-02.md)。
 - **未跑**：全量 Jest/Vitest、浏览器黄金链、真实模型、部署和公网。
 - **边界**：整包仍是 NOT_ACCEPTED。隔离恢复不是生产 RPO/RTO。HTTPS 示例不是已上线 HTTPS。不带键的开始、上传、导入、岗位重复创建和预览报告仍没有服务端回执。
