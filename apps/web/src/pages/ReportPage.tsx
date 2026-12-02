@@ -3,6 +3,7 @@ import { ArrowLeft, ClipboardCheck, Play, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
+import { quotaRefusalMessage } from '../utils/training';
 
 interface InterviewReport {
   overallScore: number;
@@ -84,6 +85,8 @@ export function ReportPage() {
         }),
       });
       const data = await safeJson(response);
+      const refused = quotaRefusalMessage(data);
+      if (refused) { setStartError(refused); return; }
       if (!response.ok || data?._error || typeof data?.interviewId !== 'string' || !data.interviewId.trim()) throw new Error(data?.message || '无法开始新的模拟面试');
       navigate(`/interview/${data.interviewId}`);
     } catch (reason) {

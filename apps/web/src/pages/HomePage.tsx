@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, ChevronRight, FileU
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
-import { confidenceLabel, getInterviewAction, readinessLabel, type InterviewRecord, type ReadinessSummary, type TargetJob, type UsageSummary } from '../utils/training';
+import { confidenceLabel, formatUsageNote, getInterviewAction, quotaRefusalMessage, readinessLabel, type InterviewRecord, type ReadinessSummary, type TargetJob, type UsageSummary } from '../utils/training';
 import { getSession } from '../utils/auth';
 
 interface ResumeSummary {
@@ -113,7 +113,7 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
       const response = await fetch('/api/usage/summary');
       const data = await safeJson(response);
       if (!response.ok || data?._error) throw new Error(data?.message || '无法读取使用量');
-      return data as UsageSummary;
+      return data;
     },
   });
 
@@ -155,6 +155,13 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
       });
       const data = await safeJson(response);
       if (viewScope.current !== scope) return;
+      const refused = quotaRefusalMessage(data);
+      if (refused) {
+        sessionStorage.removeItem(startIntentKey);
+        setStartUnresolved(false);
+        setError(refused);
+        return;
+      }
       if (!response.ok || data?._error || typeof data?.interviewId !== 'string' || !data.interviewId.trim()) throw new Error(data?.message || '无法开始面试');
       sessionStorage.removeItem(startIntentKey);
       navigate(`/interview/${encodeURIComponent(data.interviewId)}`);
@@ -258,7 +265,7 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
             {error && <p role="alert" className="studio-notice danger">{error}</p>}
             {starting && <p role="status" className="studio-helper">正在处理，请等待结果，勿重复提交。</p>}
             {startUnresolved && <div className="studio-notice warning"><p>本次创建结果需要核对。先检查面试记录；重新读取资料不会再次创建面试。</p><Link to="/interviews" className="studio-button secondary">查看面试记录</Link><button type="button" className="studio-button subtle" onClick={() => { sessionStorage.removeItem(startIntentKey); setStartUnresolved(false); setError(''); }}>已核对，允许再次创建</button></div>}
-            <p className="studio-helper">开始会创建新面试并使用面试额度；后续回答与报告可能产生模型费用。</p>
+            <p className="studio-helper">开始会创建新面试并使用面试额度；后续回答与报告可能产生模型费用。<Link to="/usage" className="studio-text-button">查看剩余额度</Link></p>
             <div className="studio-action-row">
               {!starting && <Link to="/" className="studio-button secondary">返回首页</Link>}
               <button type="button" disabled={!hasResume || starting || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess || (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId)))} onClick={startInterview} className="studio-button primary">
@@ -479,7 +486,8 @@ function DashboardReadiness({ readiness, loading, failed, hasResume, onUpload, o
 
 function NextStep({ activeJob, hasResume, usage }: { activeJob?: TargetJob; hasResume: boolean; usage?: UsageSummary; onUpload: () => void; onStart: () => void }) {
   if (!activeJob) return null;
-  return <aside className="studio-card next-step"><Sparkles size={18} color="#4f46c8" aria-hidden="true"/><h2>准备与积累</h2><p>{hasResume ? '面试结束后，在报告中查看评价依据，再进入定向训练。' : '先保存一份简历，让后续提问与个人经历建立关联。'}</p><Link to={hasResume ? '/training' : '/prepare/resumes'} className="studio-button subtle">{hasResume ? '查看训练建议' : '上传简历'}<ArrowRight size={15} aria-hidden="true"/></Link>{usage && <p className="usage-note">本月已开始 {usage.interviewsUsed} 场面试{usage.interviewsRemaining === null ? '' : `，剩余 ${usage.interviewsRemaining} 场`}。</p>}</aside>;
+  const note = formatUsageNote(usage);
+  return <aside className="studio-card next-step"><Sparkles size={18} color="#4f46c8" aria-hidden="true"/><h2>准备与积累</h2><p>{hasResume ? '面试结束后，在报告中查看评价依据，再进入定向训练。' : '先保存一份简历，让后续提问与个人经历建立关联。'}</p><Link to={hasResume ? '/training' : '/prepare/resumes'} className="studio-button subtle">{hasResume ? '查看训练建议' : '上传简历'}<ArrowRight size={15} aria-hidden="true"/></Link>{note && <p className="usage-note">{note}<Link to="/usage">查看使用量</Link></p>}</aside>;
 }
 
 function InterviewList({ interviews, onRetry, retryingId }: { interviews: InterviewRecord[]; onRetry: (interview: InterviewRecord) => void; retryingId: string | null }) {

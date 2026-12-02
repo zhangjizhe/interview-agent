@@ -9,7 +9,12 @@ export class TenantInterceptor implements NestInterceptor {
     if (!user) return next.handle();
     if (!user.organizationId) throw new UnauthorizedException('Organization identity required');
     const scope: TenantScope = { organizationId: user.organizationId, userId: user.userId };
-    const quotaError = () => scope.quotaFailure && new HttpException({ code: scope.quotaFailure.code, message: scope.quotaFailure.message }, scope.quotaFailure.status);
+    const quotaError = () => {
+      const failure = scope.quotaFailure;
+      if (!failure) return undefined;
+      const { status, ...body } = failure;
+      return new HttpException(body, status);
+    };
     return new Observable(subscriber => tenantContext.run(scope, () => {
       const subscription = next.handle().pipe(
         map(value => {

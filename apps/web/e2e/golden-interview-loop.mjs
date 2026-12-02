@@ -184,11 +184,27 @@ try {
   await page.goto(`${origin}/reports/${retest.interviewId}`); await page.getByRole('heading', { name: '问题、回答与评价依据', exact: true }).waitFor();
   assert.match(await page.locator('main').last().innerText(), /80\s*\/\s*100/);
   await nav('训练').click(); await row.getByText('复测进行中', { exact: true }).waitFor();
+  await nav('使用量').click();
+  await page.getByRole('heading', { name: '使用量', exact: true }).waitFor();
+  const usage = await read('/usage/summary');
+  const ownStarts = inspect().usage.filter(item => item.type === 'INTERVIEW_START');
+  assert.equal(usage.scope, 'USER');
+  assert.equal(usage.quotaScope, 'USER');
+  assert.equal(usage.monthly_usage.interview_count.status, 'known');
+  assert.equal(usage.monthly_usage.interview_count.value, ownStarts.length);
+  assert.equal(usage.interview_count, ownStarts.length);
+  assert.equal(usage.resetTimezone, 'Asia/Shanghai');
+  assert.match(usage.resetTimeLabel, /北京时间/);
+  if (usage.estimated_cost_status !== 'known') assert.equal(usage.estimated_cost, null);
+  await page.getByRole('region', { name: '本月面试次数', exact: true }).getByText(`${ownStarts.length} 场`, { exact: true }).waitFor();
+  assert.match(await page.getByRole('region', { name: '练习额度', exact: true }).innerText(), /北京时间/);
+  if (usage.estimated_cost_status === 'unknown') await page.getByRole('region', { name: '已核验费用', exact: true }).getByText('未知', { exact: true }).waitFor();
+  assert.equal(/secret prompt|API Key|sk-/.test(await page.locator('main').innerText()), false);
   const persisted = await read(`/interview/training-recommendations?targetJobId=${job.id}`);
   assert.equal(persisted.find(item => item.id === recommendation.id).attempts[0].retestInterviewId, retest.interviewId);
   assert.equal(inspect().states.find(item => item.skillId === first.skillId).score, 62.5);
   assert.deepEqual(pageErrors, []);
-  console.log('PASS golden browser engineering loop: actual UI register/job/TXT/start/confirm/default-multi SSE/FINAL React evidence -> training complete unchanged -> linked retest/new FINAL -> aggregation62.5/trend35 -> reload/relogin; synthetic scores, not model quality or learning gain; model calls occurred, externalRequests0');
+  console.log('PASS golden browser engineering loop: actual UI register/job/TXT/start/confirm/default-multi SSE/FINAL React evidence -> training complete unchanged -> linked retest/new FINAL -> aggregation62.5/trend35 -> reload/relogin -> own usage summary; synthetic scores, not model quality or learning gain; model calls occurred, externalRequests0');
 } catch (error) { primary = error; throw error; }
 finally {
   const errors = [];

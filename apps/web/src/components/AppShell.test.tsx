@@ -26,6 +26,7 @@ describe('AppShell', () => {
     expect(screen.getAllByRole('link', { name: '首页' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: '练习' })).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: '训练' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: '使用量' })).toHaveLength(2);
     expect(screen.queryByText('MCP 服务运行时状态')).not.toBeInTheDocument();
   });
 });
