@@ -45,6 +45,10 @@ const fixtureRequire = createRequire(`${process.cwd()}/package.json`);
 const { PrismaClient } = fixtureRequire('@prisma/client');
 const fixturePrisma = new PrismaClient();
 try {
+  await (await import('/tmp/verify-session-isolation.mjs')).verifySessionIsolation({
+    request, prisma: fixturePrisma, ownerToken: owner, foreignToken: foreign,
+    ownerUserId: 'fixture-ci-owner', foreignUserId: 'fixture-ci-foreign', check,
+  });
   // This suite intentionally executes 4 * 10 * 3 release samples, plus runtime,
   // retrieval and browser checks. Keep a finite synthetic-only allowance on the
   // fixture administrator's organization; never raise the shared Free plan.

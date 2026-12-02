@@ -26,6 +26,8 @@ https://github.com/zhangjizhe/interview-agent/security/advisories/new
 
 默认 Compose 把端口绑在 `127.0.0.1`，没有 TLS，数据库示例口令只适合本机。把这些端口暴露到网络上，同时继续使用示例口令或空的 `JWT_SECRET`，是不安全的部署。Compose 的 API 以 `NODE_ENV=production` 运行，但整套编排仍不是生产环境。
 
+`deploy/edge/nginx-https.example.conf` 不是默认启动配置。它要求把证书放到 `/etc/interview-edge/tls/`，并把 80 端口重定向到 HTTPS。仓库里的检查只验证这份示例和一张临时回环证书，不能当成 `interview.zhezone.cn` 或整包已经启用 HTTPS。
+
 注册、找回密码和修改密码依赖部署者自己的 SMTP。邮件密钥短于 32 字符，或 SMTP 主机、端口、发件人缺失时，发信会失败关闭。邮箱已验证后的普通登录由密码签发会话。不要把验证码或令牌写进日志。
 
 Redis 里的 `auth:*` 保存会话吊销和验证码状态。不要为了「修好登录」执行 `FLUSHALL` 或 `FLUSHDB`。

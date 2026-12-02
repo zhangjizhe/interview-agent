@@ -1,4 +1,4 @@
-import { QuotaService } from './quota.service';
+import { isStartIdempotencyConflict, QuotaService } from './quota.service';
 import { tenantContext } from '../../organizations/tenant-context';
 
 describe('组织月度配额', () => {
@@ -65,6 +65,13 @@ describe('组织月度配额', () => {
     const { service, ledger } = setup();
     await expect(scope(() => service.reserveLlm({ messages: [{ role: 'user', content: 'x'.repeat(64001) }] }))).rejects.toMatchObject({ status: 400 });
     expect(ledger.create).not.toHaveBeenCalled();
+  });
+  it('创建回执冲突原样抛出，不记成额度服务故障', async () => {
+    const conflict = { code: 'P2002', meta: { target: ['startIdempotencyKey'] } };
+    const service = new QuotaService({ $transaction: async () => { throw conflict; } } as any, { get: () => undefined } as any);
+    await expect(scope(() => service.createInterview({ userId: 'user-a', position: 'fixture' }))).rejects.toBe(conflict);
+    expect(isStartIdempotencyConflict(conflict)).toBe(true);
+    expect(isStartIdempotencyConflict({ code: 'P2002', meta: { target: ['interviewId', 'type'] } })).toBe(false);
   });
   it('数据库失败不降级放行', async () => {
     const service = new QuotaService({ $transaction: async () => { throw new Error('unavailable'); } } as any, {} as any);

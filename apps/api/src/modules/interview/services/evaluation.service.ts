@@ -58,14 +58,21 @@ export class EvaluationService {
     });
 
     if (run.status === 'SUCCEEDED' || run.status === 'DEGRADED') {
-      return { run, answers, existing: true };
+      return { run, answers, existing: true, inFlight: false };
     }
 
-    const started = await this.prisma.evaluationRun.update({
-      where: { id: run.id },
+    const claimed = await this.prisma.evaluationRun.updateMany({
+      where: { id: run.id, status: 'PENDING' },
       data: { status: 'RUNNING', error: null, degradedReason: null },
     });
-    return { run: started, answers, existing: false };
+    if (claimed.count !== 1) {
+      const current = await this.prisma.evaluationRun.findUniqueOrThrow({ where: { id: run.id } });
+      if (current.status === 'SUCCEEDED' || current.status === 'DEGRADED') {
+        return { run: current, answers, existing: true, inFlight: false };
+      }
+      return { run: current, answers, existing: true, inFlight: true };
+    }
+    return { run: { ...run, status: 'RUNNING' as const }, answers, existing: false, inFlight: false };
   }
 
   async completeFinalEvaluation(

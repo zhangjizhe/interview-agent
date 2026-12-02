@@ -14,7 +14,6 @@ import {
   Req,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash } from 'crypto';
 import { InterviewAgentService } from '../../agent/interview-agent.service';
 import { MultiAgentService } from '../../agent/multi-agent.service';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
@@ -24,6 +23,8 @@ import { ResumeRAGService } from '../services/resume-rag.service';
 import { EvaluationService } from '../services/evaluation.service';
 import { TrainingService } from '../services/training.service';
 import { UsageService } from '../../llm/usage/usage.service';
+import { isStartIdempotencyConflict } from '../../llm/usage/quota.service';
+import { practiceStartFingerprint } from '../practice-start-receipt';
 import type { ChatMessage } from '../../llm/providers/types';
 import { requireOwnedInterview } from '../../../common/ownership.util';
 import { tenantContext } from '../../organizations/tenant-context';
@@ -150,22 +151,22 @@ export class InterviewLifecycleController {
 
     const redisClient = idempotencyKey ? this.redis?.getClient?.() : undefined;
     const fingerprint = idempotencyKey
-      ? createHash('sha256')
-          .update(
-            JSON.stringify({
-              mode,
-              targetJobId: dto.targetJobId || null,
-              practiceSkillId: dto.practiceSkillId || null,
-              trainingRecommendationId: dto.trainingRecommendationId || null,
-              position: dto.targetJobId ? null : (dto.position || ''),
-              level: dto.targetJobId ? null : (dto.level || 'P5'),
-            }),
-          )
-          .digest('hex')
-          .slice(0, 32)
+      ? practiceStartFingerprint({
+          mode,
+          targetJobId: dto.targetJobId,
+          practiceSkillId: dto.practiceSkillId,
+          trainingRecommendationId: dto.trainingRecommendationId,
+          position: dto.position,
+          level: dto.level,
+        })
       : '';
     const orgId = tenantContext.getStore()?.organizationId || 'default';
     const idemRedisKey = idempotencyKey ? `interview:start:idem:${orgId}:${userId}:${idempotencyKey}` : '';
+
+    if (idempotencyKey) {
+      const stored = await this.findStartReceipt(orgId, userId, idempotencyKey);
+      if (stored) return this.replayStart(userId, stored, fingerprint);
+    }
 
     if (redisClient && idemRedisKey) {
       const acquired = await redisClient.set(idemRedisKey, `PENDING:${fingerprint}`, 'EX', 60, 'NX');
@@ -178,19 +179,12 @@ export class InterviewLifecycleController {
         if (existing?.startsWith(donePrefix)) {
           const existingInterviewId = existing.slice(donePrefix.length);
           const existingInterview = await this.prisma.interview.findFirst({
-            where: { id: existingInterviewId, userId },
+            where: { id: existingInterviewId, userId, organizationId: orgId },
           });
           if (!existingInterview) {
             throw new ConflictException('该 Idempotency-Key 对应的面试已失效或被删除，请使用新请求重试。');
           }
-          const resumes = await this.resumeRag.searchByUser(userId, 1).catch(() => []);
-          return {
-            interviewId: existingInterview.id,
-            interview: existingInterview,
-            resume: resumes[0] || null,
-            resumeConfirmed: Boolean((existingInterview as any).resumeConfirmed),
-            idempotentReplay: true,
-          };
+          return this.replayStart(userId, existingInterview, fingerprint);
         }
         throw new ConflictException('Idempotency-Key 已被其他请求参数使用，请勿复用。');
       }
@@ -233,17 +227,27 @@ export class InterviewLifecycleController {
 
       const position = targetJob?.title || dto.position;
       const level = targetJob?.level || dto.level || 'P5';
-      const interview = await this.usage.createInterview({
-        userId,
-        position,
-        level,
-        mode,
-        targetJobId: targetJob?.id,
-        targetJobProfileVersion: targetJob?.profileVersion,
-        practiceSkillId,
-        status: 'IN_PROGRESS',
-        summary: resumes[0]?.name ? `候选：${resumes[0].name}` : null,
-      });
+      let interview;
+      try {
+        interview = await this.usage.createInterview({
+          userId,
+          position,
+          level,
+          mode,
+          targetJobId: targetJob?.id,
+          targetJobProfileVersion: targetJob?.profileVersion,
+          practiceSkillId,
+          status: 'IN_PROGRESS',
+          summary: resumes[0]?.name ? `候选：${resumes[0].name}` : null,
+          ...(idempotencyKey ? { startIdempotencyKey: idempotencyKey, startRequestFingerprint: fingerprint } : {}),
+        });
+      } catch (error) {
+        if (idempotencyKey && isStartIdempotencyConflict(error)) {
+          const raced = await this.findStartReceipt(orgId, userId, idempotencyKey);
+          if (raced) return this.replayStart(userId, raced, fingerprint);
+        }
+        throw error;
+      }
       if (dto.trainingRecommendationId && practiceSkillId && targetJob) {
         try {
           await this.training.attachRetest(
@@ -457,12 +461,17 @@ export class InterviewLifecycleController {
     let report: any = null;
     let savedReport: any;
     let evaluationRunId: string | null = null;
+    let leaveInFlight = false;
     let workingState: any = { coveredSkills: [], scoreHistory: [] };
     let user: any = null;
     let resume: any = null;
 
     try {
       const evaluation = await this.evaluation.beginFinalEvaluation(interviewId);
+      if (evaluation.inFlight) {
+        leaveInFlight = true;
+        throw new ConflictException('最终评价正在处理或需要核验，请刷新查看，不会再次调用模型。');
+      }
       conversation = evaluation.answers.flatMap(answer => [
         { role: 'assistant' as const, content: answer.question.question },
         { role: 'user' as const, content: answer.content },
@@ -496,22 +505,25 @@ export class InterviewLifecycleController {
       const resumes = await this.resumeRag.searchByUser(interview.userId, 1).catch(() => []);
       resume = resumes[0] || null;
     } catch (err: any) {
+      if (err instanceof ConflictException) throw err;
       this.logger.error(`[end] final evaluation failed: ${err.message}`);
       if (evaluationRunId) {
         await this.evaluation.failFinalEvaluation(evaluationRunId, err);
       }
     } finally {
-      // 无论 try/catch 结果如何，status 必须切到 COMPLETED
-      // 这是关键：保证二次进入看到 status='COMPLETED'，前端正确显示报告 + 禁用输入
-      await this.prisma.interview.update({
-        where: { id: interviewId },
-        data: {
-          status: 'COMPLETED',
-          endedAt,
-          summary: report ? `总 token: ${totalTokens}, 得分: ${report.overallScore}` : '报告结果尚未确认',
-        },
-      });
-      this.logger.log(`[end] interview ${interviewId} status=COMPLETED`);
+      // 重叠的最终评价不能改写对方的完成摘要。正常结束仍写成 COMPLETED，
+      // 避免报告失败后房间还能继续作答。不要在 finally 里 return，否则会吞掉冲突错误。
+      if (!leaveInFlight) {
+        await this.prisma.interview.update({
+          where: { id: interviewId },
+          data: {
+            status: 'COMPLETED',
+            endedAt,
+            summary: report ? `总 token: ${totalTokens}, 得分: ${report.overallScore}` : '报告结果尚未确认',
+          },
+        });
+        this.logger.log(`[end] interview ${interviewId} status=COMPLETED`);
+      }
     }
 
     if (!savedReport) throw new ServiceUnavailableException('报告生成结果尚未确认，请刷新面试状态后核验。');
@@ -561,6 +573,30 @@ export class InterviewLifecycleController {
         coveredSkills: workingState.coveredSkills || [],
         questionIndex: workingState.questionIndex || 0,
       },
+    };
+  }
+
+  private findStartReceipt(organizationId: string, userId: string, idempotencyKey: string) {
+    return this.prisma.interview.findFirst({
+      where: { organizationId, userId, startIdempotencyKey: idempotencyKey },
+    });
+  }
+
+  private async replayStart(
+    userId: string,
+    interview: { id: string; resumeConfirmed?: boolean | null; startRequestFingerprint?: string | null },
+    fingerprint: string,
+  ) {
+    if (!interview.startRequestFingerprint || interview.startRequestFingerprint !== fingerprint) {
+      throw new ConflictException('Idempotency-Key 已被其他请求参数使用，请勿复用。');
+    }
+    const resumes = await this.resumeRag.searchByUser(userId, 1).catch(() => []);
+    return {
+      interviewId: interview.id,
+      interview,
+      resume: resumes[0] || null,
+      resumeConfirmed: Boolean(interview.resumeConfirmed),
+      idempotentReplay: true,
     };
   }
 }

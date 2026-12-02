@@ -1,6 +1,6 @@
 # 上下文索引
 
-最后更新：2026-12-02（第三片黄金链双证据）
+最后更新：2026-12-02（第四片信任与发布门）
 
 读取四个核心上下文文件后使用本文件。仅加载当前任务所需的最小资料；不要默认读取 Archive。
 
@@ -26,6 +26,7 @@
 | 商业产品/设计放行、会话隔离 | `docs/acceptance/COMMERCIAL_PRODUCT_DESIGN_GATE.md`、`docs/acceptance/SESSION_CACHE_ISOLATION.md` | AuthGate/AuthenticatedWorkspace/auth、真实业务闭环、逐状态视觉和设备证据；整体NOT_ACCEPTED，候选测试不是交付 |
 | 全产品重新验收 | `docs/acceptance/PRODUCT_REACCEPTANCE_PLAN.md`、`docs/acceptance/UI_INVENTORY.json` | 按功能矩阵仅加载相关产品规格、当前可达页面/API及测试；双证据，不复用旧通过结论 |
 | 候选人黄金链双证据 | `docs/acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md` | `verify-built-api.sh` 的 golden scope、`verify-golden-interview.mjs`、`golden-interview-loop.mjs`；合成通过不能代替真实模型 |
+| 信任与发布门 | `docs/acceptance/TRUST_RELEASE_GATE_2026-12-02.md` | `verify-session-isolation.mjs`、练习开始回执、`verify-built-api.sh` 恢复段、`deploy/edge/nginx-https.example.conf`；隔离通过不是发布门通过 |
 | 最新完整规划/可替换架构 | `docs/product/SELF_BUILT_AGENT_PLATFORM_PLAN.md`、`docs/architecture/REPLACEABLE_AGENT_CONTRACTS.md`、`docs/product/FEATURE_MATRIX.md` | B0-B6退出门；先核当前源码/验收台账，再做单主题迁移 |
 | 产品、IA、UX | `docs/product/PRODUCT_VISION.md`、`docs/product/USER_JOURNEY.md`、`docs/product/INFORMATION_ARCHITECTURE.md`、`docs/product/SCREEN_SPEC.md`、`docs/product/P0_IMPLEMENTATION_PLAN.md` | `apps/web/src/App.tsx`、受影响页面/组件、Shared Type、匹配的 API Controller |
 | 当前架构 | `docs/project/ARCHITECTURE_MAP.md`、`docs/architecture.md`、`docs/architecture-decisions.md` | `apps/api/src/app.module.ts`、相关 Module 与 Service |

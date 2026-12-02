@@ -7,6 +7,7 @@ describe('EvaluationService', () => {
     evaluationRun: {
       upsert: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
@@ -31,6 +32,7 @@ describe('EvaluationService', () => {
       id: 'run-1',
       status: 'RUNNING',
     });
+    prisma.evaluationRun.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it('uses an immutable definition version in the final-run idempotency key', async () => {
@@ -67,7 +69,25 @@ describe('EvaluationService', () => {
     const result = await service.beginFinalEvaluation('interview-1');
 
     expect(result.existing).toBe(true);
+    expect(result.inFlight).toBe(false);
     expect(prisma.evaluationRun.update).not.toHaveBeenCalled();
+    expect(prisma.evaluationRun.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch another model call when the final run is already running', async () => {
+    prisma.evaluationRun.upsert.mockResolvedValueOnce({ id: 'run-live', status: 'RUNNING' });
+    prisma.evaluationRun.updateMany.mockResolvedValueOnce({ count: 0 });
+    prisma.evaluationRun.findUniqueOrThrow.mockResolvedValueOnce({ id: 'run-live', status: 'RUNNING' });
+    const service = new EvaluationService(prisma as any, config as any, skillStateAggregation as any);
+
+    const result = await service.beginFinalEvaluation('interview-1');
+
+    expect(result.inFlight).toBe(true);
+    expect(result.existing).toBe(true);
+    expect(prisma.evaluationRun.updateMany).toHaveBeenCalledWith({
+      where: { id: 'run-live', status: 'PENDING' },
+      data: { status: 'RUNNING', error: null, degradedReason: null },
+    });
   });
 
   it('persists a failed final run instead of manufacturing a zero-score report', async () => {

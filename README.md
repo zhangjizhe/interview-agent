@@ -116,7 +116,7 @@ curl --fail http://127.0.0.1:3001/api/health/ready
 
 按上文可以把默认容器编排起来，并在邮件与模型都配置成功后在本机练习。它还不是完整的生产自托管：
 
-- 没有 TLS、反向代理或公网域名。不要按本文去改 `interview.zhezone.cn`。
+- 默认编排没有 TLS。端口仍是本机明文 `http://127.0.0.1:5173`。`deploy/edge/nginx-https.example.conf` 只是一份未接入 Compose 的边缘示例：80 跳到 HTTPS，443 需要部署者自己的证书。`node --test scripts/ci/verify-https-edge.mjs` 只检查这份示例和一张临时证书，不代表整包已经上线 HTTPS。不要按本文去改 `interview.zhezone.cn`。
 - 数据库示例口令只适合本机。端口已经绑在回环地址；一旦改成对网络开放，必须换成独立强口令。
 - 没有内置 SMTP。没有可用邮箱服务时，不能注册，也不能找回或修改密码。
 - `docker compose --profile observability up -d prometheus grafana` 依赖 `.local-backups/observability/` 里的本机文件。先运行 `node scripts/setup-observability.mjs`。该目录被 git 忽略，仓库不包含这些文件。

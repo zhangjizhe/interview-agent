@@ -62,6 +62,7 @@ export class QuotaService {
       if (accepted.warning) this.logger.warn({ event: 'quota_warning', organizationId, type, periodStart: periodStart.toISOString(), threshold: 0.9 });
       return accepted.result;
     } catch (error) {
+      if (isStartIdempotencyConflict(error)) throw error;
       const failure = toQuotaFailure(error);
       if (failure.code === 'QUOTA_EXCEEDED') this.metrics?.reject('quota');
       scope.quotaFailure = failure;
@@ -116,6 +117,16 @@ export class QuotaService {
       return { result: interview, interviewId: interview.id };
     });
   }
+}
+
+/** Same practice-start key lost the insert race. The transaction rolled back, so quota was not charged. */
+export function isStartIdempotencyConflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: unknown; meta?: { target?: unknown } };
+  if (candidate.code !== 'P2002') return false;
+  const target = candidate.meta?.target;
+  const text = Array.isArray(target) ? target.join(',') : String(target ?? '');
+  return text.includes('startIdempotencyKey');
 }
 
 export function publicQuotaBody(failure: QuotaFailure) {

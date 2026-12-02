@@ -56,4 +56,8 @@ Milvus 本机 local-storage 模式必须成对备份 `/var/lib/milvus` 与 etcd 
 
 `bash scripts/ci/verify-built-api.sh <API镜像>` 使用无外网临时网络和显式合成数据，验证实际 HTTP、认证、训练、Milvus 写入/补偿，随后演练 PostgreSQL 完整逻辑恢复与新容器中的 Milvus/etcd/Qdrant 恢复。它不读取业务 `.env`，结束时删除自己的容器、匿名卷和临时快照。隔离演练结果不能代替生产备份、异地灾备或 RPO/RTO。
 
+同一条脚本在登录烟测里调用 `scripts/ci/verify-session-isolation.mjs`：两个真实注册登录的合成账号互相读取、结束、删除和作答对方的练习，并核对使用量不跟随查询参数里的用户名。演练结束会删掉自己插入的合成行。这不是生产租户验收。
+
+默认 Compose 仍是回环明文。HTTPS 只提供未接入编排的示例 `deploy/edge/nginx-https.example.conf`。本机可重复检查是 `node --test scripts/ci/verify-https-edge.mjs`。它不修改公网解析，也不把整包写成已上线 HTTPS。
+
 答案缓存 revision、旧集合保留与准确 ID 清理见 [CACHE-LIFECYCLE.md](CACHE-LIFECYCLE.md)。生产真实费用、容量和学习效果须另有实际证据；不以离线 fixture 或 25 次 readiness 请求作商业效果承诺。
