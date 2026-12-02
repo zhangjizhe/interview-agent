@@ -1,10 +1,12 @@
 # Tasks
 
-Current focused phase: open-source SaaS slice 3, candidate golden-chain dual evidence, on `cursor/golden-dual-evidence-85c2`, from merged `265302387444fc218d931e24dbc158f3a6c8c77d`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: open-source SaaS slice 4, trust and release gate, on `cursor/trust-release-gate-efef`, from merged `86d4a43e8a3c2a2ba04a03947da2888a4d165329`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
 
 ## Open prioritized work
 
-- P0 第三片（2026-12-02，`cursor/golden-dual-evidence-85c2`，未合并）：合成工程链与真实模型质量分开记录。聚焦 `FIXTURE_BROWSER_SCOPE=golden` 的现有隔离脚本第二次退出码 0，含本人 `/usage`；第一次失败是本机防火墙残留。本机聚焦范围不含 Lab/策略浏览器和两个题目展示探针。远端 run `46835025837` 五项 success，完整隔离作业覆盖了这些现有探针。部署未跑。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
+- P0 第四片（2026-12-02，`cursor/trust-release-gate-efef`，未合并）：真实登录烟测补了两个合成用户的练习会话隔离；开始请求有数据库回执；最终评价重叠不再二次派模型。隔离脚本第二次退出码 0，含 PostgreSQL 与向量恢复。HTTPS 只有未接入 Compose 的示例和本机临时证书检查。不带键的开始、上传、导入、岗位重复创建和预览报告仍开放。没有部署。见 ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。
+
+- P0 第三片（2026-12-02，已合入 `86d4a43e8a3c2a2ba04a03947da2888a4d165329` / PR #87）：合成工程链与真实模型质量分开记录。聚焦隔离脚本当时退出码 0。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
 
 - P0 第二片（2026-12-02，已合入 `265302387444fc218d931e24dbc158f3a6c8c77d` / PR #86）：README、CONTRIBUTING、SECURITY 与 `.env.example` 按当前代码说明本机 Compose。当时没有启动容器。支付、订阅和商用验收仍未做。
 
@@ -19,10 +21,10 @@ Current focused phase: open-source SaaS slice 3, candidate golden-chain dual evi
 - P1 Real owned preparation→question/answer→report/evidence→training/retest acceptance, model usage receipts and quality evaluation. Current account reads a resume but still needs a job; do not manufacture real evidence from fixtures.
 - P1 Resolve exact current security CI/dependency audit in an independent scope, then push/PR/merge only under the agreed gate. Last recorded CI43812962156 failed; not refreshed here.
 - P1 Historical resume/account/storage provenance; preserve existing rows and volumes. Earlier9-row aggregate under other scope remains unreconciled; current own resume read is now nonempty, not a data migration proof.
-- P1 Complete session isolation acceptance against the real server and release configuration. Candidate cache/snapshot/tab repair passed75 related tests and final-bundle synthetic two-tab verification; not deployed. Verify storage denial, old-bundle refresh/relogin/rollback and actual two-user backend behavior before closing this gate.
-- P1 Server idempotency/receipts for unknown start/report/upload/job outcomes. (Update 2026-11-23 `c6b1dcc` & 2026-11-24 on `feat/security-circuit-breaker-95`: backend atomic empty-room deletion on `DELETE /api/interview/:interviewId` and tenant/user-isolated `Idempotency-Key` protection on `POST /api/interview/start` are implemented & verified; remaining report/upload/job server idempotency receipts stay open.) Preparation now validates receipts and holds ambiguous job/upload outcomes for explicit read reconciliation; those client protections do not replace server contracts.
+- P1 Complete session isolation acceptance against the real server and release configuration. 2026-12-02 slice 4 ran two real fixture logins through the existing built-API smoke: each user cannot list, read, end, delete, or answer the other's synthetic practice session, and usage ignores a query user id. The synthetic rows were deleted afterward. Candidate cache/snapshot/tab repair, storage denial, old-bundle refresh/relogin/rollback, and a deployed two-user check remain open. See ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md.
+- P1 Server idempotency/receipts for unknown start/report/upload/job outcomes. Slice 4 stores the practice-start key on the interview row and the three candidate start calls send it; a repeat does not create a second `INTERVIEW_START`. The unresolved receipt stays in that account's localStorage after the tab closes. Another browser or a request without the key still creates a new interview. Final evaluation no longer dispatches a second model call while a run is already in flight. Starts without a key, resume upload, question import, repeated target-job create, and preview `generate-report` stay open. A failed final report is not auto-retried.
 - P1 Normal-session Lab ownership/grants, configured agents, evaluation report and Trace/lifecycle real data acceptance. This phase checked only Lab root availability.
-- P1 New-Mac/domain/HTTPS restricted deployment, safe backup/restore, access boundaries and restart verification. No public deployment acceptance.
+- P1 New-Mac/domain/HTTPS restricted deployment, safe backup/restore, access boundaries and restart verification. Slice 4 re-ran the existing isolated dump/restore drill to exit 0 and added an unwired TLS example plus a local certificate check. That is not a public deployment, not production RPO/RTO, and not HTTPS for `interview.zhezone.cn`. No public deployment acceptance.
 - P2 Complete resume archive/version selection/original files; candidate personal knowledge file/URL RAG with isolation and source/evaluation contracts. Current resume page exposes only existing bounded summary storage.
 - P2 Interview finish/exit UX and native alerts; report start/unknown-result flow across all entry points; lifecycle receipt consistency. No semantic cancellation/refund claims.
 - P2 Candidate skills/progress UI and comparable assessment/training improvement evidence; no invented score or efficacy.

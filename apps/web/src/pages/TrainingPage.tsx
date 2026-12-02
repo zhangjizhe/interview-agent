@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CircleDot, Play, RefreshCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
+import { getSession } from '../utils/auth';
+import { beginInterviewStart, clearInterviewStartReceipt, practiceStartRequestInit } from '../utils/interview-start';
 import type { TargetJob } from '../utils/training';
 
 interface TrainingRecommendation {
@@ -26,7 +28,11 @@ interface TrainingRecommendation {
 
 async function requireJson(response: Response, fallback: string) {
   const data = await safeJson(response);
-  if (!response.ok || data?._error) throw new Error(data?.message || fallback);
+  if (!response.ok || data?._error) {
+    const error = new Error(data?.message || fallback) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -149,14 +155,21 @@ export function TrainingPage() {
     actionBusy.current = true;
     setPendingAction({ id: recommendation.id, kind });
     setActionError('');
+    const userId = getSession()?.userId || '';
     try {
       if (activeJob?.id !== recommendation.targetJobId || activeJob.profileVersion !== recommendation.targetJobProfileVersion) throw new Error('当前岗位已变化，请更新建议后核验。');
+      const started = kind === 'retest' ? beginInterviewStart(userId, {
+        mode: 'SKILL_PRACTICE',
+        targetJobId: recommendation.targetJobId,
+        practiceSkillId: recommendation.skillId,
+        trainingRecommendationId: recommendation.id,
+      }) : null;
+      if (started && 'blocked' in started) throw new Error('上一次练习创建尚未核对，不能换一场。请到练习页确认后再创建。');
       const data = await requestAction(
         kind === 'complete' ? `/api/interview/training-recommendations/${recommendation.id}/complete` : '/api/interview/start',
-        kind === 'complete' ? { method: 'POST' } : {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetJobId: recommendation.targetJobId, mode: 'SKILL_PRACTICE', practiceSkillId: recommendation.skillId, trainingRecommendationId: recommendation.id }),
-        },
+        kind === 'complete' || !started || !('key' in started)
+          ? { method: 'POST' }
+          : practiceStartRequestInit(started.key, started.body),
         '训练操作失败，请更新建议后核验。',
       );
       if (actionScope.current !== scope) return;
@@ -166,9 +179,11 @@ export function TrainingPage() {
           && data.interview?.id === data.interviewId && data.interview.targetJobId === recommendation.targetJobId
           && data.interview.practiceSkillId === recommendation.skillId && data.interview.mode === 'SKILL_PRACTICE';
       if (!valid) throw new Error('训练操作结果未确认，请更新建议后核验。');
+      if (kind === 'retest') clearInterviewStartReceipt(userId);
       await queryClient.invalidateQueries({ queryKey: ['training-recommendations', recommendation.targetJobId] });
       if (actionScope.current === scope && kind === 'retest') navigate(`/interview/${encodeURIComponent(data.interviewId)}`);
     } catch (error) {
+      if (kind === 'retest' && error instanceof Error && (error as Error & { status?: number }).status === 429) clearInterviewStartReceipt(userId);
       if (actionScope.current === scope) setActionError(error instanceof Error ? error.message : '训练操作失败，请更新建议后核验。');
     } finally {
       if (actionScope.current === scope) { actionBusy.current = false; setPendingAction(null); }

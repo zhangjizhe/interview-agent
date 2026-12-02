@@ -1,8 +1,8 @@
 # Active task
 
-2026-12-02 — 开源 SaaS 第三片：候选人黄金链双证据。分支 `cursor/golden-dual-evidence-85c2`，从已合入的 `265302387444fc218d931e24dbc158f3a6c8c77d`（PR #86）开出。只把合成工程链和真实模型质量分开举证。聚焦隔离脚本已退出码 0；本片没有跑真实模型质量。整包仍 NOT_ACCEPTED。不要合并；不要部署；不要写依赖审计豁免。
+2026-12-02 — 开源 SaaS 第四片：信任与发布门。分支 `cursor/trust-release-gate-efef`，从已合入的 `86d4a43e8a3c2a2ba04a03947da2888a4d165329`（PR #87）开出。登录隔离、开始请求回执和最终评价重叠派发已有本轮测试；隔离脚本第二次退出码 0。HTTPS 只验证了未接入 Compose 的示例。整包仍 NOT_ACCEPTED。不要合并；不要部署；不要写依赖审计豁免；不要把恢复演练写成生产 RPO/RTO。
 
-证据：../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。第一片用量在 `a83c5ad`，第二片自托管说明在 `2653023`。费用对账仍开放，见 TASKS.md。
+证据：../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。第三片黄金链在 `86d4a43`。费用对账仍开放，见 TASKS.md。
 
 2026-11-19 — Read-only reconciliation of user-reported nine-CNY Qwen consumption on the prior day.
 

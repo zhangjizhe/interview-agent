@@ -6,6 +6,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
 import { confidenceLabel, formatUsageNote, getInterviewAction, quotaRefusalMessage, readinessLabel, type InterviewRecord, type ReadinessSummary, type TargetJob, type UsageSummary } from '../utils/training';
 import { getSession } from '../utils/auth';
+import { beginInterviewStart, clearInterviewStartReceipt, postPracticeStart, readInterviewStartReceipt, type PracticeStartBody } from '../utils/interview-start';
+
+function hasUnresolvedStart(userId: string, intentKey: string): boolean {
+  return Boolean(sessionStorage.getItem(intentKey) || readInterviewStartReceipt(userId));
+}
 
 interface ResumeSummary {
   id?: string;
@@ -40,13 +45,13 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   const deletePending = useRef(false);
   const retryPending = useRef(false);
   const startIntentKey = `ia_interview_start_unresolved:${userId}`;
-  const [startUnresolved, setStartUnresolved] = useState(() => Boolean(sessionStorage.getItem(startIntentKey)));
+  const [startUnresolved, setStartUnresolved] = useState(() => hasUnresolvedStart(userId, startIntentKey));
   const startController = useRef<AbortController | null>(null);
   const viewScope = useRef<object>({});
   useEffect(() => {
     viewScope.current = {};
     setError(''); setMessage(''); setStarting(false); startPending.current = false;
-    setStartUnresolved(Boolean(sessionStorage.getItem(startIntentKey)));
+    setStartUnresolved(hasUnresolvedStart(userId, startIntentKey));
     return () => { viewScope.current = {}; startController.current?.abort(); };
   }, [view, startIntentKey]);
 
@@ -123,8 +128,8 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   const practiceSkills = readiness?.targetJob?.skillRequirements || [];
   useEffect(() => { setPracticeSkillId(''); }, [activeJob?.id, activeJob?.profileVersion]);
 
-  const startInterview = async () => {
-    if (startPending.current || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess) return;
+  const startInterview = async (retryStored = false) => {
+    if (startPending.current || (!retryStored && startUnresolved) || !jobsQuery.isSuccess || !resumesQuery.isSuccess) return;
     if (!activeJob) {
       navigate('/prepare/jobs');
       return;
@@ -133,7 +138,26 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
       navigate('/prepare/resumes');
       return;
     }
-    if (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId))) return;
+    if (!retryStored && interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId))) return;
+    const requested: PracticeStartBody = {
+      mode: interviewMode,
+      targetJobId: activeJob.id,
+      position: activeJob.title,
+      level: activeJob.level,
+      practiceSkillId: interviewMode === 'SKILL_PRACTICE' ? practiceSkillId : null,
+    };
+    const stored = retryStored ? readInterviewStartReceipt(userId) : null;
+    if (retryStored && !stored) {
+      setError('没有可重放的创建请求。请核对记录后再开始。');
+      return;
+    }
+    const started = stored ? { key: stored.key, body: stored.body } : beginInterviewStart(userId, requested);
+    if ('blocked' in started) {
+      sessionStorage.setItem(startIntentKey, 'pending');
+      setStartUnresolved(true);
+      setError('上一次创建使用的练习设置与当前不同。请先核对面试记录；确认后才会开始新的一场。');
+      return;
+    }
     const scope = viewScope.current;
     startPending.current = true;
     setStarting(true);
@@ -142,27 +166,19 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
     const controller = new AbortController(); startController.current = controller;
     const timer = window.setTimeout(() => controller.abort(), 60_000);
     try {
-      const response = await fetch('/api/interview/start', {
-        method: 'POST', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          position: activeJob.title,
-          level: activeJob.level || undefined,
-          targetJobId: activeJob.id,
-          mode: interviewMode,
-          practiceSkillId: interviewMode === 'SKILL_PRACTICE' ? practiceSkillId : undefined,
-        }),
-      });
+      const response = await postPracticeStart(started.key, started.body, controller.signal);
       const data = await safeJson(response);
       if (viewScope.current !== scope) return;
       const refused = quotaRefusalMessage(data);
       if (refused) {
+        clearInterviewStartReceipt(userId);
         sessionStorage.removeItem(startIntentKey);
         setStartUnresolved(false);
         setError(refused);
         return;
       }
       if (!response.ok || data?._error || typeof data?.interviewId !== 'string' || !data.interviewId.trim()) throw new Error(data?.message || '无法开始面试');
+      clearInterviewStartReceipt(userId);
       sessionStorage.removeItem(startIntentKey);
       navigate(`/interview/${encodeURIComponent(data.interviewId)}`);
     } catch (err: any) {
@@ -264,11 +280,11 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
             {!starting && <Link to="/prepare/resumes" className="studio-text-button mt-3 inline-flex">查看简历库 / 上传新简历</Link>}
             {error && <p role="alert" className="studio-notice danger">{error}</p>}
             {starting && <p role="status" className="studio-helper">正在处理，请等待结果，勿重复提交。</p>}
-            {startUnresolved && <div className="studio-notice warning"><p>本次创建结果需要核对。先检查面试记录；重新读取资料不会再次创建面试。</p><Link to="/interviews" className="studio-button secondary">查看面试记录</Link><button type="button" className="studio-button subtle" onClick={() => { sessionStorage.removeItem(startIntentKey); setStartUnresolved(false); setError(''); }}>已核对，允许再次创建</button></div>}
+            {startUnresolved && <div className="studio-notice warning"><p>本次创建结果需要核对。再次提交会复用同一次请求，不会另开一场；重新读取资料也不会创建面试。</p><Link to="/interviews" className="studio-button secondary">查看面试记录</Link><button type="button" className="studio-button secondary" onClick={() => void startInterview(true)}>再次提交同一创建请求</button><button type="button" className="studio-button subtle" onClick={() => { clearInterviewStartReceipt(userId); sessionStorage.removeItem(startIntentKey); setStartUnresolved(false); setError(''); }}>已核对，允许再次创建</button></div>}
             <p className="studio-helper">开始会创建新面试并使用面试额度；后续回答与报告可能产生模型费用。<Link to="/usage" className="studio-text-button">查看剩余额度</Link></p>
             <div className="studio-action-row">
               {!starting && <Link to="/" className="studio-button secondary">返回首页</Link>}
-              <button type="button" disabled={!hasResume || starting || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess || (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId)))} onClick={startInterview} className="studio-button primary">
+              <button type="button" disabled={!hasResume || starting || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess || (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId)))} onClick={() => void startInterview(false)} className="studio-button primary">
                 {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
                 开始面试
               </button>

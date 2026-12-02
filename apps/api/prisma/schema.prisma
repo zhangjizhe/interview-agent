@@ -900,6 +900,9 @@ model Interview {
   targetJobProfileVersion Int?
   practiceSkillId String?
   practiceSkill   SkillDefinition? @relation("PracticeInterviewSkill", fields: [practiceSkillId], references: [id], onDelete: SetNull)
+  // Null means this start did not send a key. PostgreSQL unique allows many nulls.
+  startIdempotencyKey String?
+  startRequestFingerprint String?
 
   messages       Message[]
   report         Report?
@@ -917,6 +920,7 @@ model Interview {
   decisionRecords DecisionRecord[]
 
   @@index([userId, startedAt])
+  @@unique([organizationId, userId, startIdempotencyKey])
   @@map("interviews")
 }
 

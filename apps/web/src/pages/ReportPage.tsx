@@ -3,6 +3,8 @@ import { ArrowLeft, ClipboardCheck, Play, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
+import { getSession } from '../utils/auth';
+import { beginInterviewStart, clearInterviewStartReceipt, postPracticeStart } from '../utils/interview-start';
 import { quotaRefusalMessage } from '../utils/training';
 
 interface InterviewReport {
@@ -73,21 +75,26 @@ export function ReportPage() {
     if (!detail || startPending.current) return;
     startPending.current = true; setStartError('');
     setStarting(true);
+    const userId = getSession()?.userId || '';
+    const started = beginInterviewStart(userId, {
+      mode: 'FULL_SIMULATION',
+      targetJobId: detail.targetJobId,
+      position: detail.position,
+      level: detail.level,
+    });
+    if ('blocked' in started) {
+      startPending.current = false;
+      setStarting(false);
+      setStartError('上一次创建使用的练习设置与当前不同。请先到练习页核对面试记录，确认后才会开始新的一场。');
+      return;
+    }
     try {
-      const response = await fetch('/api/interview/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          position: detail.position,
-          level: detail.level || undefined,
-          targetJobId: detail.targetJobId || undefined,
-          mode: 'FULL_SIMULATION',
-        }),
-      });
+      const response = await postPracticeStart(started.key, started.body);
       const data = await safeJson(response);
       const refused = quotaRefusalMessage(data);
-      if (refused) { setStartError(refused); return; }
+      if (refused) { clearInterviewStartReceipt(userId); setStartError(refused); return; }
       if (!response.ok || data?._error || typeof data?.interviewId !== 'string' || !data.interviewId.trim()) throw new Error(data?.message || '无法开始新的模拟面试');
+      clearInterviewStartReceipt(userId);
       navigate(`/interview/${data.interviewId}`);
     } catch (reason) {
       setStartError(`${reason instanceof Error ? reason.message : '新面试创建结果未确认'}。请先查看面试记录核对结果，避免重复创建。`);
