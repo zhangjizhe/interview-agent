@@ -1,10 +1,12 @@
 # Tasks
 
-Current focused phase: open-source SaaS slice 1, candidate usage summary and server-enforced practice quota, on `cursor/usage-quota-slice-c25b`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: open-source SaaS slice 2, public self-host packaging, on `cursor/self-host-packaging-2045`, from merged `a83c5ad`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
 
 ## Open prioritized work
 
-- P0 第一片（2026-12-02，`cursor/usage-quota-slice-c25b`，未合并）：登录用户可打开 `/usage`，数字来自本人 UsageLedger / SessionCost / 成功 EvaluationRun。`POST /api/interview/start` 超限返回 429，带剩余额度和北京时间重置时间。未知费用不是 0。本机 lint、typecheck、相关 Jest 40 项和 Web Vitest 478 项已跑过。隔离浏览器门、全量 API Jest、真实模型和部署未跑。支付、订阅、黄金链和商用验收仍未做。
+- P0 第二片（2026-12-02，`cursor/self-host-packaging-2045`，未合并）：README、CONTRIBUTING、SECURITY 与 `.env.example` 按当前代码说明本机 Compose、变量名和缺口。Compose v2.32.4 的 `config --quiet` 已在临时 `.env` 上核对，容器没有启动。lint、测试、镜像构建和部署未跑。支付、订阅、黄金链和商用验收仍未做。
+
+- P0 第一片（2026-12-02，已合入 `a83c5ad` / PR #85）：登录用户可打开 `/usage`，数字来自本人 UsageLedger / SessionCost / 成功 EvaluationRun。`POST /api/interview/start` 超限返回 429，带剩余额度和北京时间重置时间。未知费用不是 0。合入前的本机 lint、typecheck、相关 Jest 和 Web Vitest 记录见 CURRENT_STATE。隔离浏览器门、全量 API Jest、真实模型和部署当时未跑。支付、订阅、黄金链和商用验收仍未做。
 
 - P1 候选人练习界面已有一轮视觉收口（2026-12-02，`cursor/practice-ui-polish-11ba`）：首页 / 练习 / 记录 / 训练 / 评价 / 作答房间共用工作室样式。Web 472 项测试与类型检查通过。同一分支把挡住生产审计的 `cross-spawn` 7.0.6、`react-router` 7.18.4、`ws` 5.2.5 升到官方补丁 7.1.2 / 7.18.5 / 5.2.8，未写豁免。开发依赖 `jsdom` 的 `ws` 8.21.0 仍低于 GHSA-37g9-w4hg-h9qr 的 8.23.0，不在生产审计范围内。这不是商业设计放行；路由状态、键盘、长文本、真机和真实旅程仍未验收。
 

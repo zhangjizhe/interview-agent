@@ -1,6 +1,8 @@
 # Active task
 
-2026-12-02 — 开源 SaaS 第一片已在 `cursor/usage-quota-slice-c25b` 实现并开向 `main` 的 PR：候选人 `/usage`，以及 `POST /api/interview/start` 上按用户和 UTC 自然月强制的练习配额。基线 `d40b3bb`。本片通过不等于产品交付，整包仍 NOT_ACCEPTED。不要合并；不要部署。支付、订阅、黄金链、真实模型和依赖豁免都不在本片。费用对账仍开放，见 TASKS.md。
+2026-12-02 — 开源 SaaS 第二片：对外自托管包装。分支 `cursor/self-host-packaging-2045`，从已合入的 `a83c5ad`（PR #85）开出。范围是 README、CONTRIBUTING、SECURITY、示例环境变量和必要的项目文档。本片通过不等于产品交付，整包仍 NOT_ACCEPTED。不要合并；不要部署。支付、订阅、黄金链、真实模型和依赖豁免都不在本片。
+
+第一片的候选人 `/usage` 与练习配额已在 `a83c5ad` 合入 main。费用对账仍开放，见 TASKS.md。
 
 2026-11-19 — Read-only reconciliation of user-reported nine-CNY Qwen consumption on the prior day.
 

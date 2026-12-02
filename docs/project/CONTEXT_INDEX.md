@@ -1,6 +1,6 @@
 # 上下文索引
 
-最后更新：2026-10-08
+最后更新：2026-12-02
 
 读取四个核心上下文文件后使用本文件。仅加载当前任务所需的最小资料；不要默认读取 Archive。
 
@@ -40,7 +40,7 @@
 | 鉴权/安全 | `README.md`、验收报告 | `apps/api/src/modules/auth/`、Ownership Utility、受影响 Controller Test |
 | 数据模型/Migration | `docs/project/CURRENT_STATE.md` | `apps/api/prisma/schema.prisma`、Migration、Prisma Consumer |
 | Evaluation/Benchmark | `docs/harness/HARNESS.md`、`docs/harness/DATASET.md`、`docs/harness/EVALUATOR.md`、`docs/harness/RELEASE_GATE.md` | `apps/api/src/evals/`、测试、Benchmark Script、Cost Tracker |
-| 运维/部署 | `docs/runbook.md`、验收报告 | `docker-compose.yml`、Dockerfile、nginx、根目录脚本 |
+| 运维/部署 | `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`docs/runbook.md` | `docker-compose.yml`、`.env.example`、Dockerfile、nginx、根目录脚本 |
 | 任务历史/交接 | `docs/project/TASKS.md`、`docs/project/THREAD_HANDOFF.md` | 仅在具体历史问题需要时读取 `docs/project/archive/` |
 
 ## 更新路由
