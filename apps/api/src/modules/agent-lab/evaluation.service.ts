@@ -446,7 +446,7 @@ export class EvaluationService {
                 externalRunId: `evaluation:${evaluation.id}:${datasetCase.id}:${repeatIndex + 1}`,
                 input: datasetCase.input as Record<string, unknown>,
               },
-              { allowDraftVersion: true, bypassSemanticCache: true },
+              { allowDraftVersion: true, bypassSemanticCache: true, purpose: 'EVALUATION' },
             );
             allRuns.push(run);
             completedSamples += 1;

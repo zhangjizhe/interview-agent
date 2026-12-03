@@ -1,6 +1,6 @@
 # 上下文索引
 
-最后更新：2026-12-02（第四片信任与发布门）
+最后更新：2026-12-02（B1 回合信封与 Interview 应用适配器）
 
 读取四个核心上下文文件后使用本文件。仅加载当前任务所需的最小资料；不要默认读取 Archive。
 
@@ -28,6 +28,7 @@
 | 候选人黄金链双证据 | `docs/acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md` | `verify-built-api.sh` 的 golden scope、`verify-golden-interview.mjs`、`golden-interview-loop.mjs`；合成通过不能代替真实模型 |
 | 信任与发布门 | `docs/acceptance/TRUST_RELEASE_GATE_2026-12-02.md` | `verify-session-isolation.mjs`、练习开始回执、`verify-built-api.sh` 恢复段、`deploy/edge/nginx-https.example.conf`；隔离通过不是发布门通过 |
 | 最新完整规划/可替换架构 | `docs/product/SELF_BUILT_AGENT_PLATFORM_PLAN.md`、`docs/architecture/REPLACEABLE_AGENT_CONTRACTS.md`、`docs/product/FEATURE_MATRIX.md` | B0-B6退出门；先核当前源码/验收台账，再做单主题迁移 |
+| B1 回合信封与应用适配器 | `docs/acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md` | `runtime-envelope.ts`、`runtime-event.ts`、`application-adapter.ts`、`agent-runtime.service.ts`、`interview-lab-bridge.service.ts`；B1a/B1b 证据不重做，本片不是完整 B1 |
 | 产品、IA、UX | `docs/product/PRODUCT_VISION.md`、`docs/product/USER_JOURNEY.md`、`docs/product/INFORMATION_ARCHITECTURE.md`、`docs/product/SCREEN_SPEC.md`、`docs/product/P0_IMPLEMENTATION_PLAN.md` | `apps/web/src/App.tsx`、受影响页面/组件、Shared Type、匹配的 API Controller |
 | 当前架构 | `docs/project/ARCHITECTURE_MAP.md`、`docs/architecture.md`、`docs/architecture-decisions.md` | `apps/api/src/app.module.ts`、相关 Module 与 Service |
 | Interview体验审查/功能盘点 | `docs/project/INTERVIEW_UX_PRODUCT_AUDIT.md` | HomePage practice/records、ReportPage、TrainingPage，按真实/合成/未验区分 |

@@ -1,8 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
+import type { RuntimeEnvelope } from './runtime-envelope';
 
 export type RuntimeAdapterContext = {
   userId: string; workspaceId: string; version: any; input: Record<string, any>;
   allowDraft: boolean; bypassSemanticCache: boolean; externalRunId?: string;
+  envelope?: RuntimeEnvelope;
 };
 export interface RuntimeAdapter {
   readonly manifest: { readonly id: string; readonly mode: 'legacy' | 'configured'; readonly capabilities: readonly string[] };

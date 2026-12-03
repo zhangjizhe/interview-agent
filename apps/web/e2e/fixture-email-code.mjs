@@ -27,34 +27,47 @@ export async function readEmailCode(challengeId) {
 async function submitLoginCode(page, path, buttonName = '验证并登录', responseTimeoutMs = 30000) {
   // Lab reloads immediately on success. Buffer the real server response before
   // forwarding it unchanged so Chromium navigation cannot discard its body.
+  // Do not await click() before that buffered response: click() waits for the
+  // reload, and the reload waits for this route, so the two can sit until the
+  // CI job is cancelled.
   const url = new URL(path, page.url()).href;
   let resolveReply, rejectReply;
   const reply = new Promise((resolve, reject) => { resolveReply = resolve; rejectReply = reject; });
-  void reply.catch(() => {});
+  reply.catch(() => {});
+  let settled = false;
+  const settle = (ok, value) => {
+    if (settled) return;
+    settled = true;
+    if (ok) resolveReply(value);
+    else rejectReply(value);
+  };
   const capture = async route => {
     try {
       const response = await route.fetch({ maxRedirects: 0, timeout: responseTimeoutMs });
       const data = await response.json();
       const status = response.status();
       await route.fulfill({ response });
-      resolveReply({ status, data });
+      settle(true, { status, data });
     } catch (error) {
-      rejectReply(error);
+      settle(false, error);
       await route.abort().catch(() => {});
     }
   };
   await page.route(url, capture);
-  let timer;
-  const deadline = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`No authentication response for ${path} within the bounded wait`)), responseTimeoutMs);
-  });
-  void deadline.catch(() => {});
+  const timer = setTimeout(() => settle(false, new Error(`No authentication response for ${path} within the bounded wait`)), responseTimeoutMs);
+  const clicked = page.getByRole('button', { name: buttonName, exact: true }).click({ timeout: responseTimeoutMs, noWaitAfter: true });
+  clicked.catch(() => {});
   try {
-    await page.getByRole('button', { name: buttonName, exact: true }).click({ timeout: responseTimeoutMs });
-    const result = await Promise.race([reply, deadline]);
+    const result = await reply;
     assert.equal(result.status, 200);
     return result.data;
-  } finally { clearTimeout(timer); await page.unroute(url, capture); }
+  } finally {
+    clearTimeout(timer);
+    await Promise.race([
+      page.unroute(url, capture).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 3000)),
+    ]);
+  }
 }
 
 export async function completeEmailLogin(page, { userId, password, loginButton = '登录', claimSendButton = '发送验证邮件', responseTimeoutMs = 30000 }) {
@@ -77,7 +90,7 @@ export async function completeEmailLogin(page, { userId, password, loginButton =
     const email = process.env.AUTH_ACCEPTANCE_LEGACY_EMAIL;
     if (!email) throw new Error('This legacy account needs AUTH_ACCEPTANCE_LEGACY_EMAIL to claim a mailbox after proving its current password.');
     await page.getByLabel('邮箱', { exact: true }).fill(email);
-    const claimResponse = page.waitForResponse(item => new URL(item.url()).pathname === '/api/auth/login/claim-email' && item.request().method() === 'POST');
+    const claimResponse = page.waitForResponse(item => new URL(item.url()).pathname === '/api/auth/login/claim-email' && item.request().method() === 'POST', { timeout: responseTimeoutMs });
     await page.getByRole('button', { name: claimSendButton, exact: true }).click();
     const claim = await claimResponse;
     assert.equal(claim.status(), 200);
@@ -96,13 +109,13 @@ export async function registerThroughEmailUI(page, { userId, password, email, re
   await page.getByLabel('用户名', { exact: true }).fill(userId);
   await page.getByLabel('密码', { exact: true }).fill(password);
   await page.getByLabel('邮箱', { exact: true }).fill(email);
-  const codeRequest = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/registration-code' && response.request().method() === 'POST');
+  const codeRequest = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/registration-code' && response.request().method() === 'POST', { timeout: 30000 });
   await page.getByRole('button', { name: '发送邮箱验证码', exact: true }).click();
   const codeResponse = await codeRequest;
   assert.equal(codeResponse.status(), 200);
   const { challengeId } = await codeResponse.json();
   await page.getByLabel('邮箱验证码', { exact: true }).fill(await readEmailCode(challengeId));
-  const registration = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/register' && response.request().method() === 'POST');
+  const registration = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/register' && response.request().method() === 'POST', { timeout: 30000 });
   await page.getByRole('button', { name: '验证并创建账号', exact: true }).click();
   const registered = await registration;
   assert.equal(registered.status(), 200);

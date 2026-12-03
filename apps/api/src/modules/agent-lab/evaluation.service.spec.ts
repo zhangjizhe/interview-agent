@@ -241,7 +241,7 @@ describe('EvaluationService', () => {
         agentVersionId: 'version-1',
         application: 'agent-lab-evaluation',
       }),
-      { allowDraftVersion: true, bypassSemanticCache: true },
+      { allowDraftVersion: true, bypassSemanticCache: true, purpose: 'EVALUATION' },
     );
     expect(prisma.evaluationResult.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -722,7 +722,7 @@ describe('EvaluationService', () => {
       'user-a',
       'agent-1',
       expect.objectContaining({ agentVersionId: 'version-draft' }),
-      { allowDraftVersion: true, bypassSemanticCache: true },
+      { allowDraftVersion: true, bypassSemanticCache: true, purpose: 'EVALUATION' },
     );
   });
 

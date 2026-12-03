@@ -1,10 +1,12 @@
 # Tasks
 
-Current focused phase: open-source SaaS slice 4, trust and release gate, on `cursor/trust-release-gate-efef`, from merged `86d4a43e8a3c2a2ba04a03947da2888a4d165329`. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: B1 remaining contract, turn-scoped runtime envelope, structured events, and the Interview application adapter, on `cursor/b1-runtime-envelope-f56e`, from merged `2f0cea5d76d884951c92dd654423f871f5ec7b7f`. Full B1 is not closed. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
 
 ## Open prioritized work
 
-- P0 第四片（2026-12-02，`cursor/trust-release-gate-efef`，未合并）：真实登录烟测补了两个合成用户的练习会话隔离；开始请求有数据库回执；最终评价重叠不再二次派模型。隔离脚本第二次退出码 0，含 PostgreSQL 与向量恢复。HTTPS 只有未接入 Compose 的示例和本机临时证书检查。不带键的开始、上传、导入、岗位重复创建和预览报告仍开放。没有部署。见 ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。
+- P0 B1 剩余合同（2026-12-02，`cursor/b1-runtime-envelope-f56e`，未合并）：回合级运行信封、结构化事件，以及 Interview 的 ApplicationAdapter。未知应用适配器会拒绝。旧练习链方法签名没改。能力仍只有 message，会话级持久快照没做。API 相关 Jest 13 套件 / 176 项、API typecheck 和改动文件 ESLint 已跑。全量 Jest、浏览器、真实模型和部署没跑。见 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。不要把本片写成 B1 通过，不要接着做 B2。
+
+- P0 第四片（2026-12-02，已合入 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88）：真实登录烟测补了两个合成用户的练习会话隔离；开始请求有数据库回执；最终评价重叠不再二次派模型。隔离脚本第二次退出码 0，含 PostgreSQL 与向量恢复。HTTPS 只有未接入 Compose 的示例和本机临时证书检查。不带键的开始、上传、导入、岗位重复创建和预览报告仍开放。没有部署。见 ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。
 
 - P0 第三片（2026-12-02，已合入 `86d4a43e8a3c2a2ba04a03947da2888a4d165329` / PR #87）：合成工程链与真实模型质量分开记录。聚焦隔离脚本当时退出码 0。本片没有跑真实模型质量。见 ../acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md。
 

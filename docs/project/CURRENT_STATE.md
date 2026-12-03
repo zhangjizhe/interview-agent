@@ -1,6 +1,14 @@
 # Current state
 
-2026-12-02 开源 SaaS 第四片：信任与发布门（分支 `cursor/trust-release-gate-efef`，基线 `86d4a43e8a3c2a2ba04a03947da2888a4d165329`，未合并、未部署）：
+2026-12-02 B1 剩余合同（分支 `cursor/b1-runtime-envelope-f56e`，基线 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88，未合并、未部署）：
+- **源码已核对**：B1a 注册表和 B1b 结果边界已在基线上，本片没有重做。运行上下文原来没有统一信封；Trace 原来没有可区分结束、取消、时限和 Provider 结果未知的结构化事件；Interview 回合直接写在桥里，没有 ApplicationAdapter。能力仍只有 `message`。
+- **本轮改动**：服务端身份组装并冻结回合级运行信封，客户端输入里的用户、组织和请求键不会覆盖它。`RECORDED_IMPORT` 在启动适配器之前拒绝。结构化事件附在原有 Trace 上。流式检查点自己抛出的取消或 Trace 错误会原样继续抛出，不会改记成 Provider 结果未知。`legacy-sse-bridge` 与 `interview-turn` 走同一个 Interview 回合适配器；未知应用适配器在创建 Run 之前拒绝。适配器只给出固定版本命令，桥负责关联，不让适配器改面试状态或权限。会话级持久快照没有做。
+- **本轮实际验证**：审查修正后，`apps/api` Jest 13 套件 / 176 项通过；`tsc --noEmit` 通过；改动文件 ESLint `--max-warnings 0` 通过。证据见 [B1 信封与应用适配器](../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md)。
+- **远端 CI**：`ec5d166` 的 run `46854181078` 里 lint 和 portfolio-edge 成功，`docker-build-test` 在邮箱登录夹具挂住后被 30 分钟上限取消，`ci-summary` 失败。基线 `2f0cea5` 的 run `46850546397` 停在同一夹具。随后让登录点击不再和路由互相等待，并给夹具加上 180 秒退出。本机只重跑了登录辅助合同。新的隔离全链以推送后的 CI 为准。
+- **未跑**：全量 Jest、Web / Agent Lab typecheck 与 Vitest、本机隔离 Docker、浏览器黄金链、真实模型和部署。
+- **边界**：完整 B1 仍未关闭。整包仍是 NOT_ACCEPTED。本片不是 B2–B5，也不是可商用交付。
+
+2026-12-02 开源 SaaS 第四片：信任与发布门（已合入 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88；实现分支 `cursor/trust-release-gate-efef`，未部署）：
 - **源码已核对**：真实登录烟测原来只拒绝别人的目标岗位。练习开始的幂等键只在 Redis，候选人三个创建入口都没发送。重复结束在已有报告时会直接返回。默认 Compose 仍是 `127.0.0.1:5173` 明文。
 - **本轮改动**：烟测增加两个登录用户对练习会话、记忆、简历路径和使用量的互相拒绝，并在断言后删除合成行。开始请求把键和指纹写入 `interviews`，相同键不第二次扣 `INTERVIEW_START`。未完成回执留在该账号的 `localStorage`，关闭标签页后仍可重放；换浏览器不行。最终评价只抢占 `PENDING`，重叠运行不再派第二次模型。HTTPS 示例未接入 Compose，并把请求体上限设为 12 MiB。
 - **本轮实际验证**：相关 API Jest 3 套件 27 项、相关 Web Vitest 5 文件 48 项、API/Web `tsc --noEmit`、改动文件 ESLint 通过。`verify-https-edge.mjs` 通过，含本机 `nginx -t` 和临时证书的回环 TLS 握手。隔离脚本第二次退出码 0：Built API smoke 147/147，PostgreSQL 恢复比较通过，Milvus 题目与 Qdrant 向量恢复通过。第一次退出 127，是 `sudo` 找不到 `node`，发生在数据库比较之前，那次不算恢复通过。证据见 [信任与发布门](../acceptance/TRUST_RELEASE_GATE_2026-12-02.md)。
