@@ -1,6 +1,6 @@
 # B2 首个只读知识工具
 
-2026-12-03。分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53`（PR #89）开出。
+2026-12-03。分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53`（PR #89）开出。实现提交 `25de4a7e7aeae679e0058102aed457fb564c7efe`。
 
 整包仍是 **NOT_ACCEPTED**。完整 B1 仍未关闭。本片不是 B2 关闭，也不是可商用交付。没有真实模型，没有部署。
 
