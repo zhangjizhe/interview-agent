@@ -1,8 +1,8 @@
 # Active task
 
-2026-12-02 — B1 剩余合同：回合级运行信封、结构化事件、Interview ApplicationAdapter。分支 `cursor/b1-runtime-envelope-f56e`，从已合入的 `2f0cea5d76d884951c92dd654423f871f5ec7b7f`（PR #88）开出。B1a/B1b 不重做。完整 B1 仍未关闭：能力仍只有 message，会话快照仍留给 B3。不要开始 B2–B5，不要合并，不要部署，不要写依赖审计豁免。
+2026-12-03 — B2 只做首个只读知识工具。分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53`（PR #89）开出。`knowledge.read` 从配置运行进入 ToolRunner。记忆绑定、MCP 历史入口和其余工具没有迁。完整 B1 仍未关闭。整包仍 NOT_ACCEPTED。不要合并，不要部署，不要写依赖审计豁免，不要开始 B3–B6。
 
-证据：../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
+证据：../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。上一片信封证据仍在 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
 
 2026-12-02 — 开源 SaaS 第四片：信任与发布门。已随基线 `2f0cea5` / PR #88 合入。实现分支 `cursor/trust-release-gate-efef`。登录隔离、开始请求回执和最终评价重叠派发已有当时的测试；隔离脚本第二次退出码 0。HTTPS 只验证了未接入 Compose 的示例。整包仍 NOT_ACCEPTED。不要把恢复演练写成生产 RPO/RTO。
 

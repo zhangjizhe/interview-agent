@@ -1,5 +1,9 @@
 # Thread handoff
 
+2026-12-03（分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53` / PR #89 开出）：只把配置运行的第一次资料读取改成 `knowledge.read`，并让它走 ToolRunner。预算、进程内禁用、审批和来源回执在模型调用前生效。资料正文仍进模型提示，不进 Trace。非空工具绑定和记忆绑定继续拒绝。`executor.ts` 仍直接调 MCP。没有新表，没有新的 UsageLedger 类型。
+
+本轮实际跑过：`apps/api` 的 `tsc --noEmit`，改动文件 `eslint --max-warnings 0`，相关 Jest 8 套件 / 104 项。隔离 PostgreSQL 套件因没有 `TENANT_TEST_DATABASE_URL` 没跑，所以没有读回真实审批行。浏览器脚本 `lab-data-governance-evidence.mjs` 已改断言，没跑。没跑全量 Jest、Web / Agent Lab、隔离 Docker、真实模型和部署。整包 NOT_ACCEPTED。完整 B1 仍未关闭。B2 也未关闭。不要合并，不要部署，不要写豁免，不要开始 B3。细节在 ../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。
+
 2026-12-02（分支 `cursor/b1-runtime-envelope-f56e`，从已合入的 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88 开出）：只补 B1 替换合同里还没做的部分。B1a 注册表和 B1b 结果边界已在基线上，没有重做。新增回合级 `createRuntimeEnvelope`、Trace 上的结构化事件，以及 `ApplicationAdapterRegistry`。`legacy-sse-bridge` 和 `interview-turn` 是同一个 Interview 回合适配器；未知 id 在创建 Run 之前拒绝。适配器不持有数据库，桥只按命令写应用关联和 `{ response }`。`RECORDED_IMPORT` 不会启动适配器。能力仍只有 `message`。`turnId` 仍是 null，没有会话级持久快照。Run 状态没有新的超时枚举，时限和 Provider 结果未知只在事件里区分，库里的失败状态仍是 `FAILED`。
 
 本轮实际跑过：审查修正后 `apps/api` Jest 13 套件 / 176 项，`tsc --noEmit`，改动文件 `eslint --max-warnings 0`。流式检查点的取消和 Trace 失败不再记成 Provider 结果未知。`ec5d166` 的远端 `docker-build-test` 在邮箱登录夹具挂住后被取消；基线 `2f0cea5` 同样停在这个夹具。登录点击已不再等待被路由挡住的重载，夹具超过 180 秒会退出。本机重跑了 `fixture-login-helper-contract.mjs`。没跑全量 Jest、Web / Agent Lab、隔离 Docker、浏览器、真实模型和部署。整包 NOT_ACCEPTED。不要合并，不要部署，不要写豁免，不要开始 B2。细节在 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。

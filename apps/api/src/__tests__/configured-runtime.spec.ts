@@ -55,6 +55,7 @@ describe('Configured runtime independent regression', () => {
     ['unbounded budget', { runtimeConfig: { adapter: 'single-agent-v1', maxEstimatedCostCny: Infinity, maxDurationMs: 1000 } }],
     ['unknown model field', { modelConfig: { provider: 'qwen', maxTokens: 20, temperature: 0, apiKey: 'synthetic-forbidden' } }],
     ['unsupported bindings', { toolBindings: { tools: ['arbitrary'] } }],
+    ['memory bindings', { memoryBindings: { longTerm: ['milvus'] } }],
     ['invalid schema', { inputSchema: { type: 'object', required: ['missing'] } }],
   ])('rejects %s', (_name, extra) => { expect(() => validateConfiguredVersion(single('one', extra))).toThrow(); });
   it('rejects cycles and unreachable nodes', () => {
@@ -240,6 +241,15 @@ describe('Configured run queue independent regression', () => {
     await expect(scoped(() => h.jobs.enqueue('user', 'agent', dto, true))).resolves.toMatchObject({ reused: true });
     await expect(scoped(() => h.jobs.enqueue('user', 'agent', { ...dto, input: { message: 'changed' } }, true))).rejects.toThrow();
     expect(h.prisma.run.create).toHaveBeenCalledTimes(1);
+    expect(stored.budget.maxToolCalls).toBe(0);
+  });
+  it('budgets exactly one tool call when a single Agent binds collections', async () => {
+    const h = jobs();
+    h.runtime.prepareConfiguredRun.mockResolvedValue({ workspace: { id: 'workspace' }, version: single('one', { knowledgeBindings: { collectionIds: ['collection-1'] } }) });
+    h.prisma.run.findFirst.mockResolvedValue(null);
+    h.prisma.run.create.mockImplementation(async ({ data }) => ({ ...data, id: 'queued-knowledge' }));
+    await scoped(() => h.jobs.enqueue('user', 'agent', { input: { message: 'synthetic' }, requestKey: 'knowledge-key' }, false));
+    expect(h.prisma.run.create.mock.calls[0][0].data.budget.maxToolCalls).toBe(1);
   });
   it('only cancels pending/running rows and never overwrites a terminal row', async () => {
     const h = jobs(); h.runtime.getRun.mockResolvedValue({ id: 'queued', requestKey: 'key', status: 'COMPLETED' });

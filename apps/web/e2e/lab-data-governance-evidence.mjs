@@ -57,9 +57,12 @@ export async function verifyDataGovernance(page, context, origin) {
   await page.getByRole('button', { name: `${run.id} · COMPLETED`, exact: true }).waitFor({ timeout: 30000 });
   const traceResponse = await context.request.get(`${origin}/api/agent-lab/runs/${run.id}/trace`, { headers });
   assert.equal(traceResponse.status(), 200); const trace = await traceResponse.json();
-  const read = trace.find(event => event.type === 'data.read'); assert.ok(read);
-  assert.equal(read.modelVisible, false);
-  assert.deepEqual(read.metadata.references.map(({ recordId, versionId, revision, contentHash }) => ({ recordId, versionId, revision, contentHash })),
+  const read = trace.find(event => event.type === 'tool.result' && event.payload?.output?.effect === 'read'); assert.ok(read);
+  assert.equal(read.modelVisible, true);
+  assert.equal(JSON.stringify(read.payload.output).includes(retained.content), false);
+  assert.ok(trace.some(event => event.type === 'tool.call' && event.name === 'knowledge.read'));
+  assert.ok(trace.some(event => event.type === 'approval.resolved' && event.payload?.status === 'APPROVED'));
+  assert.deepEqual(read.payload.output.references.map(({ recordId, versionId, revision, contentHash }) => ({ recordId, versionId, revision, contentHash })),
     [{ recordId: record.id, versionId: `${record.id}:2`, revision: 2, contentHash: retained.contentHash }]);
   assert.equal(JSON.stringify(trace).includes(retained.content), false, 'Trace keeps source references rather than source body');
   const after = await questionInputSnapshot();

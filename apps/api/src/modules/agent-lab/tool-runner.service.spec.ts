@@ -155,4 +155,18 @@ describe('ToolRunner', () => {
     expect(trace.events.map((event) => event.type)).toEqual(['tool.call', 'tool.result']);
     expect(tool.execute).not.toHaveBeenCalled();
   });
+
+  it('把工具声明的回执写入 Trace，原始返回值仍交给调用方', async () => {
+    const trace = createTraceMock();
+    const tool: ToolDefinition = {
+      name: 'workspace.write',
+      execute: async () => ({ text: 'PRIVATE', references: [{ recordId: 'record' }] }),
+      traceOutput: (output) => ({ references: (output as { references: unknown[] }).references }),
+    };
+    const runner = new ToolRunner(trace as any, createApprovalMock() as any, createBudgetMock() as any);
+    const result = await runner.run(createCall(), tool);
+    expect(result.output).toEqual({ text: 'PRIVATE', references: [{ recordId: 'record' }] });
+    expect(trace.events.find((event) => event.type === 'tool.result')?.payload.output).toEqual({ references: [{ recordId: 'record' }] });
+    expect(JSON.stringify(trace.events)).not.toContain('PRIVATE');
+  });
 });

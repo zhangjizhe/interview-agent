@@ -1,10 +1,12 @@
 # Tasks
 
-Current focused phase: B1 remaining contract, turn-scoped runtime envelope, structured events, and the Interview application adapter, on `cursor/b1-runtime-envelope-f56e`, from merged `2f0cea5d76d884951c92dd654423f871f5ec7b7f`. Full B1 is not closed. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: B2 first read-only knowledge tool on `cursor/b2-knowledge-read-tool-df77`, from merged `986456682b195d58c35134952763f4cdfc2a9e53`. B2 is not closed. Full B1 is not closed. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
 
 ## Open prioritized work
 
-- P0 B1 剩余合同（2026-12-02，`cursor/b1-runtime-envelope-f56e`，未合并）：回合级运行信封、结构化事件，以及 Interview 的 ApplicationAdapter。未知应用适配器会拒绝。旧练习链方法签名没改。能力仍只有 message，会话级持久快照没做。API 相关 Jest 13 套件 / 176 项、API typecheck 和改动文件 ESLint 已跑。全量 Jest、浏览器、真实模型和部署没跑。见 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。不要把本片写成 B1 通过，不要接着做 B2。
+- P0 B2 首个只读知识工具（2026-12-03，`cursor/b2-knowledge-read-tool-df77`，未合并）：配置运行里的 `knowledge.read` 走 ToolRunner，带预算、进程内禁用、审批和来源回执。相关 Jest 8 套件 / 104 项、API typecheck 和改动文件 ESLint 已跑。隔离库、浏览器、全量 Jest、真实模型和部署没跑。记忆绑定和 `executor.ts` 的 MCP 直调仍在。见 ../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。不要把本片写成 B2 或完整 B1 已关闭。
+
+- P0 B1 剩余合同（2026-12-02，已随 `986456682b195d58c35134952763f4cdfc2a9e53` / PR #89 合入）：回合级运行信封、结构化事件，以及 Interview 的 ApplicationAdapter。能力仍只有 message，会话级持久快照没做。见 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。这不是完整 B1。
 
 - P0 第四片（2026-12-02，已合入 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88）：真实登录烟测补了两个合成用户的练习会话隔离；开始请求有数据库回执；最终评价重叠不再二次派模型。隔离脚本第二次退出码 0，含 PostgreSQL 与向量恢复。HTTPS 只有未接入 Compose 的示例和本机临时证书检查。不带键的开始、上传、导入、岗位重复创建和预览报告仍开放。没有部署。见 ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。
 

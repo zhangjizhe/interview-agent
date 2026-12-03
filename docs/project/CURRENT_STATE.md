@@ -1,5 +1,12 @@
 # Current state
 
+2026-12-03 B2 首个只读知识工具（分支 `cursor/b2-knowledge-read-tool-df77`，基线 `986456682b195d58c35134952763f4cdfc2a9e53` / PR #89，未合并、未部署）：
+- **源码已核对**：配置运行原先直接读资料集合并写 `data.read`。非空工具绑定和记忆绑定仍拒绝。`executor.ts` 仍可直接调 MCP。B1a、B1b 和 PR #89 的信封、事件、Interview 适配器没有重做。
+- **本轮改动**：只有 `knowledge.read` 从 `ConfiguredRuntimeService.execute` 进入 ToolRunner。带一次调用预算、进程内禁用、服务端审批和资料引用。Trace 回执不含资料正文。没有新表，没有新账本类型，没有记忆绑定。
+- **本轮实际验证**：`apps/api` 的 `tsc --noEmit` 通过；改动文件 ESLint `--max-warnings 0` 通过；相关 Jest 8 套件 / 104 项通过。证据见 [只读知识工具](../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md)。
+- **未跑**：全量 Jest、Web / Agent Lab、隔离 PostgreSQL 套件、浏览器脚本、隔离 Docker、真实模型和部署。
+- **边界**：B2 未关闭。完整 B1 仍未关闭。整包仍是 NOT_ACCEPTED。本片不是可商用交付。
+
 2026-12-02 B1 剩余合同（分支 `cursor/b1-runtime-envelope-f56e`，基线 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88，未合并、未部署）：
 - **源码已核对**：B1a 注册表和 B1b 结果边界已在基线上，本片没有重做。运行上下文原来没有统一信封；Trace 原来没有可区分结束、取消、时限和 Provider 结果未知的结构化事件；Interview 回合直接写在桥里，没有 ApplicationAdapter。能力仍只有 `message`。
 - **本轮改动**：服务端身份组装并冻结回合级运行信封，客户端输入里的用户、组织和请求键不会覆盖它。`RECORDED_IMPORT` 在启动适配器之前拒绝。结构化事件附在原有 Trace 上。流式检查点自己抛出的取消或 Trace 错误会原样继续抛出，不会改记成 Provider 结果未知。`legacy-sse-bridge` 与 `interview-turn` 走同一个 Interview 回合适配器；未知应用适配器在创建 Run 之前拒绝。适配器只给出固定版本命令，桥负责关联，不让适配器改面试状态或权限。会话级持久快照没有做。

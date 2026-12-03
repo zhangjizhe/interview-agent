@@ -4,6 +4,7 @@ import { classifyRuntimeFailure, runtimeStructuredEvent, usageEvidenceStatus } f
 import { RuntimeAdapterRegistry } from './runtime-adapter.registry';
 import { createBuiltinRuntimeAdapters } from './builtin-runtime.adapters';
 import { assertSchema } from './configured-runtime.contract';
+import { configuredToolCallBudget } from './knowledge-read.tool';
 import type { ConfiguredRuntimeService } from './configured-runtime.service';
 import { RuntimeCancelledError } from './configured-runtime.contract';
 import {
@@ -116,6 +117,7 @@ export class AgentRuntimeService {
         input: dto.input as any,
         status: 'RUNNING',
         startedAt,
+        ...(isConfigured ? { budget: { maxToolCalls: configuredToolCallBudget(version), maxModelCalls: Array.isArray(runtimeConfig.nodes) ? runtimeConfig.nodes.length || 1 : 1 } } : {}),
       },
     });
     const envelope = createRuntimeEnvelope({ ...envelopeSource, runId: run.id, startedAt });
