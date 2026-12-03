@@ -29,6 +29,14 @@
 
 这些是合成单测。
 
+## 远端 CI
+
+`ec5d166` 的 Product verification run `46854181078` 里，`lint-type-test` 和两个 portfolio-edge 作业成功。`docker-build-test` 在「Verify isolated API, browser and recovery」被取消。最后一条有效日志是 `Auth fixture stage: first password login`，之后约 21 分钟没有输出，作业在大约 30 分钟时被取消。`ci-summary` 因此失败。
+
+同一夹具在基线 `2f0cea5` 的 run `46850546397` 也是这样结束的，只是多打出了 `authenticated password change`。更早的绿运行 `46846659755`（`fba2ee95`）里，这整段大约 2 秒就通过。所以这不是 B1 信封把登录改坏，而是登录请求拦截和点击互相等待时，夹具可以一直挂到作业被取消。
+
+随后的修正不放宽断言：登录点击不再等待会被路由挡住的页面重载；每个等待都有时限；整段超过 180 秒会带上阶段名退出。本机重跑了 `fixture-login-helper-contract.mjs`，通过。隔离 Docker 全链还没在这台机器上重跑。
+
 ## 未跑
 
 全量 API Jest、Web / Agent Lab 的 typecheck 与 Vitest、隔离 Docker、浏览器黄金链、真实 Provider、远端 CI、部署和公网。

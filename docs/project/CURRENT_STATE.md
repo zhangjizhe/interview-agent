@@ -4,7 +4,8 @@
 - **源码已核对**：B1a 注册表和 B1b 结果边界已在基线上，本片没有重做。运行上下文原来没有统一信封；Trace 原来没有可区分结束、取消、时限和 Provider 结果未知的结构化事件；Interview 回合直接写在桥里，没有 ApplicationAdapter。能力仍只有 `message`。
 - **本轮改动**：服务端身份组装并冻结回合级运行信封，客户端输入里的用户、组织和请求键不会覆盖它。`RECORDED_IMPORT` 在启动适配器之前拒绝。结构化事件附在原有 Trace 上。流式检查点自己抛出的取消或 Trace 错误会原样继续抛出，不会改记成 Provider 结果未知。`legacy-sse-bridge` 与 `interview-turn` 走同一个 Interview 回合适配器；未知应用适配器在创建 Run 之前拒绝。适配器只给出固定版本命令，桥负责关联，不让适配器改面试状态或权限。会话级持久快照没有做。
 - **本轮实际验证**：审查修正后，`apps/api` Jest 13 套件 / 176 项通过；`tsc --noEmit` 通过；改动文件 ESLint `--max-warnings 0` 通过。证据见 [B1 信封与应用适配器](../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md)。
-- **未跑**：全量 Jest、Web / Agent Lab typecheck 与 Vitest、隔离 Docker、浏览器黄金链、真实模型、远端 CI 和部署。
+- **远端 CI**：`ec5d166` 的 run `46854181078` 里 lint 和 portfolio-edge 成功，`docker-build-test` 在邮箱登录夹具挂住后被 30 分钟上限取消，`ci-summary` 失败。基线 `2f0cea5` 的 run `46850546397` 停在同一夹具。随后让登录点击不再和路由互相等待，并给夹具加上 180 秒退出。本机只重跑了登录辅助合同。新的隔离全链以推送后的 CI 为准。
+- **未跑**：全量 Jest、Web / Agent Lab typecheck 与 Vitest、本机隔离 Docker、浏览器黄金链、真实模型和部署。
 - **边界**：完整 B1 仍未关闭。整包仍是 NOT_ACCEPTED。本片不是 B2–B5，也不是可商用交付。
 
 2026-12-02 开源 SaaS 第四片：信任与发布门（已合入 `2f0cea5d76d884951c92dd654423f871f5ec7b7f` / PR #88；实现分支 `cursor/trust-release-gate-efef`，未部署）：
