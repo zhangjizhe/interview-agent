@@ -5,11 +5,21 @@ import { tenantContext } from '../organizations/tenant-context';
 import { DataGovernanceService } from './data-governance.service';
 import { ConfiguredRuntimeService } from './configured-runtime.service';
 import { DataPageDto } from './dto/data.dto';
+import { KnowledgeReadGate, KnowledgeReadTool } from './knowledge-read.tool';
+import { RunBudgetService } from './run-budget.service';
+import { ToolApprovalService } from './tool-approval.service';
+import { ToolRunner } from './tool-runner.service';
 import { TraceEventService } from './trace-event.service';
 jest.mock('../llm/llm.gateway.service', () => ({ LlmGatewayService: class {} }));
 jest.mock('../llm/cost/llm-pricing-catalog.service', () => ({ LlmPricingCatalogService: class {} }));
 const databaseUrl = process.env.TENANT_TEST_DATABASE_URL;
 const suite = databaseUrl ? describe : describe.skip;
+const governed = (prisma: PrismaClient, gateway: object, pricing: object, trace: object, data: DataGovernanceService) => {
+  const gate = new KnowledgeReadGate();
+  const tool = new KnowledgeReadTool(data, prisma as any);
+  const runner = new ToolRunner(trace as any, new ToolApprovalService(prisma as any), new RunBudgetService(prisma as any));
+  return new ConfiguredRuntimeService(prisma as any, gateway as any, pricing as any, trace as any, data, runner, tool, gate);
+};
 const page = (extra: Partial<DataPageDto> = {}) => ({ ...new DataPageDto(), ...extra });
 suite('Agent Lab generic data isolation with real PostgreSQL', () => {
   let raw: PrismaClient, scoped: PrismaClient, service: DataGovernanceService;
@@ -109,9 +119,10 @@ suite('Agent Lab generic data isolation with real PostgreSQL', () => {
     await scope(owner, () => service.grant(owner, collection.id, { userId: reader, access: 'READ' }));
     const bound = await version(reader, [collection.id]);
     const gateway = { chat: jest.fn(), getConfiguredModels: jest.fn() }, pricing = { estimateCall: jest.fn() };
-    const runtime = new ConfiguredRuntimeService(scoped as any, gateway as any, pricing as any, { append: jest.fn() } as any, service);
+    const trace = { append: jest.fn().mockResolvedValue({}) };
+    const runtime = governed(scoped, gateway, pricing, trace, service);
     const prepared = await scope(reader, () => runtime.prepare(bound.version, bound.workspace.id, true));
-    const run = await scope(reader, () => scoped.run.create({ data: { workspaceId: bound.workspace.id, agentId: bound.agent.id, agentVersionId: bound.version.id, status: 'RUNNING', input: { message: 'ALPHA' } } }));
+    const run = await scope(reader, () => scoped.run.create({ data: { workspaceId: bound.workspace.id, agentId: bound.agent.id, agentVersionId: bound.version.id, status: 'RUNNING', budget: { maxToolCalls: 1 }, input: { message: 'ALPHA' } } }));
     await scope(owner, () => service.revoke(owner, collection.id, reader));
     await expect(scope(reader, () => runtime.execute(reader, run, bound.version, { message: 'ALPHA' }, prepared))).rejects.toMatchObject({ status: 404 });
     expect(gateway.chat).not.toHaveBeenCalled(); expect(pricing.estimateCall).not.toHaveBeenCalled();
@@ -158,11 +169,12 @@ suite('Agent Lab generic data isolation with real PostgreSQL', () => {
   it('persists exact authorized source revisions on Trace without copying source bodies into evidence', async () => {
     const bound = await version(owner, [collection.id]);
     const run = await scope(owner, () => scoped.run.create({ data: { workspaceId: bound.workspace.id, agentId: bound.agent.id,
-      agentVersionId: bound.version.id, status: 'RUNNING', input: { message: 'ALPHA' } } }));
+      agentVersionId: bound.version.id, status: 'RUNNING', budget: { maxToolCalls: 1 }, input: { message: 'ALPHA' } } }));
     const gateway = { getConfiguredModels: () => [{ provider: 'qwen', model: 'synthetic-only', enabled: true }],
       chat: jest.fn().mockResolvedValue({ content: 'Synthetic response', provider: 'qwen', model: 'synthetic-only', usage: { promptTokens: 80, completionTokens: 5 } }) };
     const pricing = { estimateCall: jest.fn().mockReturnValue({ status: 'available', totalCny: 0.001 }) };
-    const runtime = new ConfiguredRuntimeService(scoped as any, gateway as any, pricing as any, new TraceEventService(scoped as any), service);
+    const trace = new TraceEventService(scoped as any);
+    const runtime = governed(scoped, gateway, pricing, trace, service);
     await scope(owner, async () => {
       const prepared = await runtime.prepare(bound.version, bound.workspace.id, true);
       await runtime.execute(owner, run, bound.version, { message: 'ALPHA' }, prepared);
@@ -170,10 +182,13 @@ suite('Agent Lab generic data isolation with real PostgreSQL', () => {
     expect(gateway.chat).toHaveBeenCalledTimes(1);
     expect(gateway.chat.mock.calls[0][0].messages[1].content).toContain(record.content);
     const events = await raw.traceEvent.findMany({ where: { runId: run.id }, orderBy: { seq: 'asc' } });
-    const read = events.find(event => event.type === 'data.read');
-    expect(read?.metadata).toMatchObject({ collectionIds: [collection.id], references: [expect.objectContaining({ recordId: record.id, versionId: `${record.id}:1`, contentHash: record.contentHash })] });
-    expect(read?.modelVisible).toBe(false);
+    const read = events.find(event => event.type === 'tool.result');
+    expect(read?.payload).toMatchObject({ status: 'OK', output: { effect: 'read', references: [expect.objectContaining({ recordId: record.id, versionId: `${record.id}:1`, contentHash: record.contentHash })] } });
+    expect(read?.modelVisible).toBe(true);
+    expect(JSON.stringify(read?.payload)).not.toContain(record.content);
     expect(JSON.stringify(events)).not.toContain(record.content);
+    const approvals = await raw.toolApproval.findMany({ where: { runId: run.id } });
+    expect(approvals).toEqual([expect.objectContaining({ toolName: 'knowledge.read', status: 'APPROVED' })]);
     const retained = await raw.labDataRecordVersion.findUniqueOrThrow({ where: { id: `${record.id}:1` } });
     expect(retained.contentHash).toBe(record.contentHash);
   });

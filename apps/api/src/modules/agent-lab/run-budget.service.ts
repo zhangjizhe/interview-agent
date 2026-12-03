@@ -27,6 +27,7 @@ export class RunBudgetService {
     if (calls > budget.maxToolCalls) {
       throw new ToolPolicyError(
         `Run 工具调用预算已耗尽：${calls}/${budget.maxToolCalls}`,
+        'BUDGET',
       );
     }
   }

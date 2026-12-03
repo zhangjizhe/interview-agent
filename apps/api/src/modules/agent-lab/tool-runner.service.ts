@@ -26,6 +26,8 @@ export type ToolDefinition = {
   name: string;
   requiresApproval?: boolean;
   execute(args: Record<string, unknown>, context: ToolExecutionContext): Promise<unknown>;
+  /** Trace 只记录这个回执。调用方仍拿到 execute 的原始返回值。 */
+  traceOutput?(output: unknown): unknown;
 };
 
 export interface ToolHook {
@@ -51,13 +53,18 @@ export type ToolRunResult = {
   callId: string;
   status: ToolResultStatus;
   output?: unknown;
-  error?: { type: string; message: string };
+  error?: { type: string; message: string; code?: ToolPolicyCode };
 };
 
+export type ToolPolicyCode = 'PERMISSION' | 'DISABLED' | 'BUDGET' | 'POLICY';
+
 export class ToolPolicyError extends Error {
-  constructor(message: string) {
+  readonly code: ToolPolicyCode;
+
+  constructor(message: string, code: ToolPolicyCode = 'POLICY') {
     super(message);
     this.name = 'ToolPolicyError';
+    this.code = code;
   }
 }
 
@@ -127,7 +134,7 @@ export class ToolRunner {
       step: 'tool-runner',
       payload: {
         status: result.status,
-        output: result.output,
+        output: this.tracedOutput(tool, result),
         error: result.error,
       },
       error: result.error?.message,
@@ -232,13 +239,18 @@ export class ToolRunner {
     }
   }
 
-  private denied(callId: string, message: string): ToolRunResult {
-    return { callId, status: 'DENIED', error: { type: 'DENIED', message } };
+  private tracedOutput(tool: ToolDefinition, result: ToolRunResult) {
+    if (result.status !== 'OK' || result.output === undefined || !tool.traceOutput) return result.output;
+    return tool.traceOutput(result.output);
+  }
+
+  private denied(callId: string, message: string, code?: ToolPolicyCode): ToolRunResult {
+    return { callId, status: 'DENIED', error: { type: 'DENIED', message, ...(code ? { code } : {}) } };
   }
 
   private normalizeError(callId: string, error: any): ToolRunResult {
     if (error instanceof ToolPolicyError) {
-      return this.denied(callId, error.message);
+      return this.denied(callId, error.message, error.code);
     }
     if (error?.name === 'ToolTimeoutError') {
       return {

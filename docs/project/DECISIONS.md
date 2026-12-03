@@ -69,7 +69,9 @@ ADR24增量B1a（PR46精确CI验收并合并）：采用构造期可信RuntimeAd
 
 B1b增量（本地限定实链验收通过）：runAgent完成前经runtime-result.contract校验显式output/旧response对象；无效输出走既有失败状态/CAS/Trace，保留格式有效的适配器报告用量与估算，未知不补零。无API/schema/权限变更，非语义质量/完整信封/统一事件或真实账单。详见RUNTIME_RESULT_BOUNDARY_EVIDENCE.md；首新镜像API91/浏览器/严格恢复通过，精确CI待核。
 
-2026-12-02 B1 剩余增量（未合并，不宣称完整 B1）：继续包装既有引擎。回合信封和结构化事件是加性合同；Interview ApplicationAdapter 只产出固定版本命令，领域保留 Run、关联、权限和面试状态。未知适配器拒绝，录制导入不升级为真实运行。不引入动态插件、新表或 B2 工具链。见 RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
+2026-12-02 B1 剩余增量（随后由 PR #89 合入，不宣称完整 B1）：继续包装既有引擎。回合信封和结构化事件是加性合同；Interview ApplicationAdapter 只产出固定版本命令，领域保留 Run、关联、权限和面试状态。未知适配器拒绝，录制导入不升级为真实运行。不引入动态插件或新表。见 RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
+
+2026-12-03 B2 增量（未合并，不宣称 B2 关闭）：配置运行里唯一新增的受治理工具是只读 `knowledge.read`。它从既有执行入口进入 ToolRunner，不替换运行时，不迁移 MCP 直调，不开放记忆绑定。来源回执进 Trace，资料正文不进 Trace。见 KNOWLEDGE_READ_TOOL_EVIDENCE.md。
 
 B0策略准入增量（本地限定实链通过）：InterviewFlowController将startTurn的已发布策略/必需应用关联纳入模型前准入失败处理；不是可选观测失败。SSE错误与消息清理复用旧合同，complete/fail可选回写暂不变；无schema/公开API/权限变更。候选页面订阅错误显示并按会话切换清理，完整策略/遥测拆分及旧在途全局stream归属仍待。见INTERVIEW_POLICY_ADMISSION_EVIDENCE.md，未完成精确CI/发布。
 

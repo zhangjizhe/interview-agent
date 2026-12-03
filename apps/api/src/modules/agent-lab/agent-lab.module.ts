@@ -21,6 +21,7 @@ import { EvaluationJobsService } from './evaluation-jobs.service';
 import { TraceEventService } from './trace-event.service';
 import { ToolApprovalService } from './tool-approval.service';
 import { ToolRunner } from './tool-runner.service';
+import { KnowledgeReadGate, KnowledgeReadTool } from './knowledge-read.tool';
 import { TraceBundleService } from './trace-bundle.service';
 import { PluginRegistryService } from './plugin-registry.service';
 import { SubRunService } from './sub-run.service';
@@ -50,6 +51,8 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     TraceEventService,
     ToolApprovalService,
     ToolRunner,
+    KnowledgeReadGate,
+    KnowledgeReadTool,
     TraceBundleService,
     PluginRegistryService,
     SubRunService,
