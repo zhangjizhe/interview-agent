@@ -41,7 +41,21 @@ export class InterviewLabBridgeService {
    * Bind an immutable AgentVersion snapshot to an Interview session (write-once).
    * Subsequent publications do not alter already-bound sessions.
    */
-  async bindSessionSnapshot(userId: string, interviewId: string): Promise<BoundSessionSnapshot> {
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options?: { requirePublished?: true },
+  ): Promise<BoundSessionSnapshot>;
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options: { requirePublished: false },
+  ): Promise<BoundSessionSnapshot | null>;
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options: { requirePublished?: boolean } = {},
+  ): Promise<BoundSessionSnapshot | null> {
     const existing = await this.prisma.interviewSessionSnapshot.findFirst({
       where: { interviewId },
     });
@@ -63,6 +77,7 @@ export class InterviewLabBridgeService {
       fingerprints: versionFingerprints(currentVersion),
     } : null;
     if (!publishedSnapshot) {
+      if (options.requirePublished === false) return null;
       throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
     }
 

@@ -282,17 +282,19 @@ export class InterviewLifecycleController {
 
       if (this.interviewLab) {
         try {
-          const snapshot = await this.interviewLab.bindSessionSnapshot(userId, interview.id);
-          (interview as any).sessionSnapshot = {
-            id: snapshot.id,
-            applicationId: snapshot.applicationId,
-            agentId: snapshot.agentId,
-            agentVersionId: snapshot.agentVersionId,
-            version: snapshot.version,
-            adapterId: snapshot.adapterId,
-            fingerprints: snapshot.fingerprints,
-            createdAt: snapshot.createdAt,
-          };
+          const snapshot = await this.interviewLab.bindSessionSnapshot(userId, interview.id, { requirePublished: false });
+          if (snapshot) {
+            (interview as any).sessionSnapshot = {
+              id: snapshot.id,
+              applicationId: snapshot.applicationId,
+              agentId: snapshot.agentId,
+              agentVersionId: snapshot.agentVersionId,
+              version: snapshot.version,
+              adapterId: snapshot.adapterId,
+              fingerprints: snapshot.fingerprints,
+              createdAt: snapshot.createdAt,
+            };
+          }
         } catch (error) {
           await this.usage.cancelFailedInterview(interview.id);
           throw error;
