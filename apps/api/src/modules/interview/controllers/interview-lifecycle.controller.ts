@@ -30,6 +30,7 @@ import { requireOwnedInterview } from '../../../common/ownership.util';
 import { tenantContext } from '../../organizations/tenant-context';
 import { QuestionPresentationService } from '../services/question-presentation.service';
 import { QuestionConfirmationService } from '../services/question-confirmation.service';
+import { InterviewLabBridgeService } from '../../agent-lab/interview-lab-bridge.service';
 
 interface StartInterviewDto {
   userId: string;
@@ -70,6 +71,7 @@ export class InterviewLifecycleController {
     private questionConfirmation: QuestionConfirmationService,
     private questionPresentation: QuestionPresentationService,
     @Optional() private redis?: RedisService,
+    @Optional() private interviewLab?: InterviewLabBridgeService,
   ) {}
 
   // ===== 静态路由（必须在 :interviewId 之前）=====
@@ -80,7 +82,22 @@ export class InterviewLifecycleController {
     const interviews = await this.prisma.interview.findMany({
       where: { userId },
       orderBy: { startedAt: 'desc' },
-      include: { report: true, messages: true },
+      include: {
+        report: true,
+        messages: true,
+        sessionSnapshot: {
+          select: {
+            id: true,
+            applicationId: true,
+            agentId: true,
+            agentVersionId: true,
+            version: true,
+            adapterId: true,
+            fingerprints: true,
+            createdAt: true,
+          },
+        },
+      },
     });
     const resumes = await this.resumeRag.searchByUser(userId, 1).catch(() => []);
     const latest = resumes[0] || null;
@@ -263,6 +280,25 @@ export class InterviewLifecycleController {
         }
       }
 
+      if (this.interviewLab) {
+        try {
+          const snapshot = await this.interviewLab.bindSessionSnapshot(userId, interview.id);
+          (interview as any).sessionSnapshot = {
+            id: snapshot.id,
+            applicationId: snapshot.applicationId,
+            agentId: snapshot.agentId,
+            agentVersionId: snapshot.agentVersionId,
+            version: snapshot.version,
+            adapterId: snapshot.adapterId,
+            fingerprints: snapshot.fingerprints,
+            createdAt: snapshot.createdAt,
+          };
+        } catch (error) {
+          await this.usage.cancelFailedInterview(interview.id);
+          throw error;
+        }
+      }
+
       if (redisClient && idemRedisKey) {
         await redisClient.set(idemRedisKey, `DONE:${fingerprint}:${interview.id}`, 'EX', 900).catch(() => {
           this.logger.warn(`Failed to persist start idempotency receipt for interview ${interview.id}`);
@@ -400,7 +436,22 @@ export class InterviewLifecycleController {
   @Get(':interviewId')
   async getInterview(@Param('interviewId') interviewId: string, @Req() req: any) {
     const interview: any = await requireOwnedInterview(this.prisma, interviewId, req.user.userId, {
-      include: { messages: { orderBy: { createdAt: 'asc' } }, report: true },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+        report: true,
+        sessionSnapshot: {
+          select: {
+            id: true,
+            applicationId: true,
+            agentId: true,
+            agentVersionId: true,
+            version: true,
+            adapterId: true,
+            fingerprints: true,
+            createdAt: true,
+          },
+        },
+      },
     });
     const resumes = await this.resumeRag.searchByUser(interview.userId, 1).catch(() => []);
     const latest = resumes[0] || null;

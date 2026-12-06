@@ -33,6 +33,8 @@ describe('runtime envelope contract', () => {
     expect(envelope.input).not.toBe(source.input);
     expect(envelope.agentVersionSnapshot).toMatchObject({ scope: 'turn', persistedSession: false, fingerprints: { rubric: null } });
     expect(envelope.agentVersionSnapshot.fingerprints.prompt).toMatch(/^[a-f0-9]{64}$/);
+    const sessionEnvelope = createRuntimeEnvelope({ ...source, persistedSession: true });
+    expect(sessionEnvelope.agentVersionSnapshot).toMatchObject({ scope: 'session', persistedSession: true });
     expect(envelope.budget).toEqual({ maxEstimatedCostCny: null, maxDurationMs: null, source: 'unknown' });
     expect(envelope.deadline).toBeNull();
     expect(() => { (envelope as { userId: string }).userId = 'intruder'; }).toThrow();

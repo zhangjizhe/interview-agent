@@ -4,6 +4,24 @@ import { AgentRuntimeService } from './agent-runtime.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ApplicationAdapterRegistry, INTERVIEW_TURN_ADAPTER_ID, requestedApplicationAdapterId } from './application-adapter';
 import { classifyRuntimeFailure } from './runtime-event';
+import { versionFingerprints } from './runtime-envelope';
+
+export type BoundSessionSnapshot = {
+  id: string;
+  interviewId: string;
+  applicationId: string;
+  agentId: string;
+  agentVersionId: string;
+  version: string;
+  adapterId: string;
+  systemPrompt: string;
+  fingerprints: unknown;
+  createdAt: Date;
+};
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'P2002');
+}
 
 @Injectable()
 export class InterviewLabBridgeService {
@@ -19,34 +37,87 @@ export class InterviewLabBridgeService {
     this.applicationAdapters = applicationAdapters ?? new ApplicationAdapterRegistry();
   }
 
-  async startTurn(userId: string, interview: { id: string; position: string; level: string }, message: string) {
+  /**
+   * Bind an immutable AgentVersion snapshot to an Interview session (write-once).
+   * Subsequent publications do not alter already-bound sessions.
+   */
+  async bindSessionSnapshot(userId: string, interviewId: string): Promise<BoundSessionSnapshot> {
+    const existing = await this.prisma.interviewSessionSnapshot.findFirst({
+      where: { interviewId },
+    });
+    if (existing) {
+      return existing;
+    }
+
     const application = await this.applications.bootstrapInterviewApplication(userId);
     const requestedAdapterId = requestedApplicationAdapterId(application.config);
-    const adapter = this.applicationAdapters.resolve(requestedAdapterId);
+    this.applicationAdapters.resolve(requestedAdapterId);
     const currentVersion = application.agent.currentVersion;
-    const rawProvider = (currentVersion?.modelConfig as { provider?: unknown } | null)?.provider;
-    const preferredProvider: 'deepseek' | 'qwen' | undefined =
-      rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
-    // Copy the published primitives before the next await. A later publication
-    // must not change the policy attributed to this turn.
+    // Copy published primitives synchronously before the next await so a concurrent
+    // publication cannot mutate the version attributed to this session.
     const publishedSnapshot = currentVersion && currentVersion.status === 'PUBLISHED' ? {
       id: currentVersion.id,
       version: currentVersion.version,
       status: 'PUBLISHED' as const,
       systemPrompt: currentVersion.systemPrompt,
+      fingerprints: versionFingerprints(currentVersion),
     } : null;
+    if (!publishedSnapshot) {
+      throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
+    }
+
+    try {
+      return await this.prisma.interviewSessionSnapshot.create({
+        data: {
+          interviewId,
+          applicationId: application.id,
+          agentId: application.agentId,
+          agentVersionId: publishedSnapshot.id,
+          version: publishedSnapshot.version,
+          adapterId: requestedAdapterId,
+          systemPrompt: publishedSnapshot.systemPrompt,
+          fingerprints: publishedSnapshot.fingerprints as any,
+        },
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        const raced = await this.prisma.interviewSessionSnapshot.findFirst({
+          where: { interviewId },
+        });
+        if (raced) return raced;
+      }
+      throw error;
+    }
+  }
+
+  async startTurn(userId: string, interview: { id: string; position: string; level: string }, message: string) {
+    const snapshot = await this.bindSessionSnapshot(userId, interview.id);
+    const versionRow = await this.prisma.agentVersion?.findFirst?.({
+      where: { id: snapshot.agentVersionId },
+      select: { modelConfig: true },
+    });
+    const rawProvider = (versionRow?.modelConfig as { provider?: unknown } | null | undefined)?.provider;
+    const preferredProvider: 'deepseek' | 'qwen' | undefined =
+      rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
+    const adapter = this.applicationAdapters.resolve(snapshot.adapterId);
     const command = adapter.planTurn({
-      applicationId: application.id,
-      agentId: application.agentId,
+      applicationId: snapshot.applicationId,
+      agentId: snapshot.agentId,
       interview,
       message,
-      publishedSnapshot,
+      publishedSnapshot: {
+        id: snapshot.agentVersionId,
+        version: snapshot.version,
+        status: 'PUBLISHED',
+        systemPrompt: snapshot.systemPrompt,
+      },
     });
     if (command.type === 'reject') throw new ConflictException(command.reason);
     const run = await this.runtime.startExternalRun(userId, command.agentId, command.request, {
       applicationId: command.association.applicationId,
       adapterId: adapter.manifest.id,
-      requestedAdapterId,
+      requestedAdapterId: snapshot.adapterId,
+      persistedSession: true,
     });
     try {
       if (run.agentVersionId !== command.agentVersion.id) {

@@ -1,5 +1,9 @@
 # Active task
 
+2026-12-06 — B3 第一项：Interview 会话级版本快照。分支 `feat/b3-interview-session-snapshots`，从已合入的 `df2f93b89172aa437a28176e0b67425dc15c1b0b`（PR #90 squash）开出。新增 `InterviewSessionSnapshot`（`interview_session_snapshots`）与 write-once 绑定，保证新发布只影响新会话、既有会话后续回合与历史读取保持原快照且租户隔离。未做面试蓝图、可靠恢复、报告→训练→复测或 B4–B6。完整 B1/B2/B3 仍未关闭，整包仍 NOT_ACCEPTED。不要自行合并，不要部署，不要写豁免。
+
+证据：../acceptance/INTERVIEW_SESSION_SNAPSHOT_EVIDENCE.md。
+
 2026-12-03 — B2 只做首个只读知识工具。分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53`（PR #89）开出。`knowledge.read` 从配置运行进入 ToolRunner。记忆绑定、MCP 历史入口和其余工具没有迁。完整 B1 仍未关闭。整包仍 NOT_ACCEPTED。不要合并，不要部署，不要写依赖审计豁免，不要开始 B3–B6。
 
 证据：../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。上一片信封证据仍在 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。

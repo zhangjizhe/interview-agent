@@ -47,6 +47,7 @@ model Organization {
   decisionEvidenceRecords DecisionEvidence[]
   applicationRecords Application[]
   applicationRunRecords ApplicationRun[]
+  interviewSessionSnapshotRecords InterviewSessionSnapshot[]
   toolApprovalRecords ToolApproval[]
   evaluationDatasetRecords EvaluationDataset[]
   evaluationCaseRecords EvaluationCase[]
@@ -399,6 +400,7 @@ model Agent {
   runs           Run[]
   evaluationRuns AgentEvaluationRun[]
   applications   Application[]
+  sessionSnapshots InterviewSessionSnapshot[]
   decisionRecords DecisionRecord[]
 
   @@unique([workspaceId, key])
@@ -431,6 +433,7 @@ model AgentVersion {
   parentAgent      Agent   @relation("AgentVersions", fields: [agentId], references: [id], onDelete: Cascade)
   runs             Run[]
   evaluationRuns  AgentEvaluationRun[]
+  sessionSnapshots InterviewSessionSnapshot[]
   decisionRecords DecisionRecord[]
 
   @@unique([agentId, version])
@@ -678,6 +681,7 @@ model Application {
   workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   agent     Agent            @relation(fields: [agentId], references: [id], onDelete: Restrict)
   runs      ApplicationRun[]
+  sessionSnapshots InterviewSessionSnapshot[]
 
   @@unique([workspaceId, key])
   @@index([workspaceId, updatedAt])
@@ -948,10 +952,37 @@ model Interview {
   trainingAttempt TrainingAttempt? @relation("TrainingRetestInterview")
   usageLedgerEntries UsageLedger[]
   decisionRecords DecisionRecord[]
+  sessionSnapshot InterviewSessionSnapshot?
 
   @@index([userId, startedAt])
   @@unique([organizationId, userId, startIdempotencyKey])
   @@map("interviews")
+}
+
+model InterviewSessionSnapshot {
+  organizationId String       @default("default-organization")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  id             String       @id @default(cuid())
+  interviewId    String       @unique
+  applicationId  String
+  agentId        String
+  agentVersionId String
+  version        String
+  adapterId      String
+  systemPrompt   String       @db.Text
+  fingerprints   Json?
+  createdAt      DateTime     @default(now())
+
+  interview    Interview    @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  agent        Agent        @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  agentVersion AgentVersion @relation(fields: [agentVersionId], references: [id], onDelete: Restrict)
+
+  @@unique([id, organizationId])
+  @@unique([interviewId, organizationId])
+  @@index([organizationId])
+  @@index([agentVersionId])
+  @@map("interview_session_snapshots")
 }
 
 /// 会话级成本面板（P0 缓存工程）
