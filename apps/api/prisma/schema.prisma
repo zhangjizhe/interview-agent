@@ -80,6 +80,7 @@ model Organization {
   labDataGrants LabDataGrant[]
   labDataAudits LabDataAudit[]
   reflectionLogRecords ReflectionLog[]
+  agentTeamSessions AgentTeamSession[]
   @@map("organizations")
 }
 
@@ -1812,4 +1813,43 @@ model LabDataAudit {
   @@unique([id, organizationId])
   @@index([collectionId, createdAt])
   @@map("lab_data_audit")
+}
+
+enum AgentTeamSessionStatus {
+  ACTIVE
+  WAITING_INPUT
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+// 多角色有状态 Agent Team 会话与检查点表（L1 持久化断点，断网重连可直接恢复）
+model AgentTeamSession {
+  id                String                 @id @default(cuid())
+  organizationId    String                 @default("default-organization")
+  organization      Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workspaceId       String
+  agentId           String
+  agentVersionId    String
+  externalSessionId String?
+  createdByUserId   String
+  status            AgentTeamSessionStatus @default(ACTIVE)
+  currentRoleId     String?
+  state             Json                   @default("{}")
+  history           Json                   @default("[]")
+  checkpointSeq     Int                    @default(0)
+  turnCount         Int                    @default(0)
+  maxTurns          Int                    @default(12)
+  totalTokens       Int                    @default(0)
+  estimatedCost     Float                  @default(0)
+  lastError         String?                @db.Text
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+  completedAt       DateTime?
+
+  @@unique([id, organizationId])
+  @@index([organizationId, workspaceId, createdAt])
+  @@index([organizationId, createdByUserId, status])
+  @@index([organizationId, externalSessionId])
+  @@map("agent_team_sessions")
 }

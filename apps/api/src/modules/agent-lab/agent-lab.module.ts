@@ -31,10 +31,12 @@ import { InterviewLabBridgeService } from './interview-lab-bridge.service';
 import { InferenceModule } from '../inference/inference.module';
 import { ControlledEvolutionController } from './controlled-evolution.controller';
 import { ControlledEvolutionService } from './controlled-evolution.service';
+import { AgentTeamController } from './agent-team.controller';
+import { AgentTeamRuntimeService } from './agent-team-runtime.service';
 
 @Module({
   imports: [PrismaModule, AgentModule, InferenceModule, LlmModule],
-  controllers: [DataGovernanceController, AgentLabController, AgentRegistryController, AgentRuntimeController, EvaluationController, ApplicationController, ControlledEvolutionController],
+  controllers: [DataGovernanceController, AgentLabController, AgentRegistryController, AgentRuntimeController, EvaluationController, ApplicationController, ControlledEvolutionController, AgentTeamController],
   providers: [
     DataGovernanceService,
     AgentLabService,
@@ -56,6 +58,7 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     ApplicationService,
     InterviewLabBridgeService,
     ControlledEvolutionService,
+    AgentTeamRuntimeService,
   ],
   exports: [
     ConfiguredRunJobsService,
@@ -72,6 +75,7 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     ApplicationService,
     InterviewLabBridgeService,
     ControlledEvolutionService,
+    AgentTeamRuntimeService,
   ],
 })
 export class AgentLabModule {}
