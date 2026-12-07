@@ -21,10 +21,14 @@ export class InterviewLabBridgeService {
     }
     // Capture primitives before the next await: concurrent publication must not
     // change which policy is attributed to this turn's external Run.
+    const rawProvider = (currentVersion.modelConfig as { provider?: unknown } | null)?.provider;
+    const preferredProvider: 'deepseek' | 'qwen' | undefined =
+      rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
     const snapshot = {
       id: currentVersion.id,
       version: currentVersion.version,
       approvedPolicy: currentVersion.systemPrompt.slice(0, 12_000),
+      preferredProvider,
     };
     const run = await this.runtime.startExternalRun(userId, application.agentId, {
       agentVersionId: snapshot.id,
@@ -57,6 +61,7 @@ export class InterviewLabBridgeService {
     return {
       ...run,
       approvedPolicy: snapshot.approvedPolicy,
+      preferredProvider: snapshot.preferredProvider,
       agentVersion: { id: snapshot.id, version: snapshot.version },
     };
   }

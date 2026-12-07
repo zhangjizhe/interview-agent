@@ -7,6 +7,7 @@ import { toggleMcpServer, readMcpServers, reloadMcpServers } from './mcp-control
 import { RuntimeTraceWorkspace } from './RuntimeTraceWorkspace';
 import { RunInspector } from './RunInspector';
 import { AgentBuilderWorkspace } from './AgentBuilderWorkspace';
+import { AgentTeamWorkspace } from './AgentTeamWorkspace';
 import { AccountSecurityDialog } from './AccountSecurityDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -133,6 +134,7 @@ export function ControlCenter() {
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [unsavedChanges, setUnsavedChanges] = useState(false);
   const [view, setView] = useLabNavigation(workspaceBusy, unsavedChanges);
+  const [runtimeMode, setRuntimeMode] = useState<'builder' | 'team'>('builder');
   const [questionSource, setQuestionSource] = useState<'catalog' | 'knowledge'>('catalog');
   const [questionQuery, setQuestionQuery] = useState('');
   const [questionSearching, setQuestionSearching] = useState(false);
@@ -323,7 +325,33 @@ export function ControlCenter() {
         {workspaceError && <section className="lab-state-card lab-state-error" role="alert"><ShieldAlert size={24}/><h2>此页面的数据暂时不可用</h2><p>{workspaceError.message}</p><button className="agent-command" onClick={() => { for (const query of dependencies) void query.refetch(); }} disabled={dependencies.some(query => query.isFetching)}>重试读取</button><small>你仍可以通过导航访问其他工作区。</small></section>}
         {!workspaceLoading && !workspaceError && <>
         {view === 'overview' && <Overview data={data} lab={labData} onRuntime={() => setView('runtime')} onMcp={() => setView('mcp')} onNavigate={(next) => setView(next)} />}
-        {view === 'runtime' && <AgentBuilderWorkspace onBusyChange={setWorkspaceBusy} onDirtyChange={setUnsavedChanges} />}
+        {view === 'runtime' && (
+          <>
+            <div className="question-source-switch" role="group" aria-label="编排模式切换">
+              <button
+                type="button"
+                disabled={workspaceBusy}
+                aria-pressed={runtimeMode === 'builder'}
+                onClick={() => setRuntimeMode('builder')}
+              >
+                单 Agent 与有限流
+              </button>
+              <button
+                type="button"
+                disabled={workspaceBusy}
+                aria-pressed={runtimeMode === 'team'}
+                onClick={() => setRuntimeMode('team')}
+              >
+                多角色 Team 状态机（agent-team-v1）
+              </button>
+            </div>
+            {runtimeMode === 'team' ? (
+              <AgentTeamWorkspace />
+            ) : (
+              <AgentBuilderWorkspace onBusyChange={setWorkspaceBusy} onDirtyChange={setUnsavedChanges} />
+            )}
+          </>
+        )}
         {view === 'mcp' && <McpWorkspace data={data} health={health} toggle={toggle} checks={mcpChecks} operationBusy={readMcpState.isPending || reload.isPending} />}
         {view === 'data' && <DataGovernanceWorkspace />}
         {view === 'question-bank' && <><div className="question-source-switch" role="group" aria-label="题库资料来源"><button type="button" disabled={workspaceBusy} aria-pressed={questionSource === 'catalog'} onClick={() => setQuestionSource('catalog')}>业务题库</button><button type="button" disabled={workspaceBusy} aria-pressed={questionSource === 'knowledge'} onClick={() => setQuestionSource('knowledge')}>RAG 知识资料（只读）</button></div>{questionSource === 'knowledge' ? <KnowledgeLibraryPanel /> : <><QuestionBankWorkspace

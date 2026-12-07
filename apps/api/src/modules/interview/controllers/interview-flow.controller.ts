@@ -362,8 +362,8 @@ export class InterviewFlowController {
         sessionId: interviewId,
         position: interview.position,
         level: interview.level,
-        // P0-3 修复：传 provider，让 maxTokens 走对应 provider 配置
-        provider: (dto as any).provider || 'qwen',
+        // P0-3 + Control Plane 闭环：优先消费 Agent Lab 已发布版本的 modelConfig.provider
+        provider: (dto as any).provider || (labRun as any).preferredProvider || (process.env.LLM_PRIMARY_PROVIDER === 'qwen' ? 'qwen' : 'deepseek'),
         answerMessageId: candidateMessage.id,
         answerTaskId: answerClaim.taskId,
         answerPresentationId: dto.presentationId,

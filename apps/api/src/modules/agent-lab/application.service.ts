@@ -46,6 +46,7 @@ export class ApplicationService {
                 version: true,
                 status: true,
                 systemPrompt: true,
+                modelConfig: true,
               },
             },
           },
