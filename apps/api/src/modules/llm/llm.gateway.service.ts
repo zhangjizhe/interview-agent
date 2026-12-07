@@ -1,12 +1,14 @@
 import { QuotaService } from './usage/quota.service';
 import { requireTenant } from '../organizations/tenant-context';
 import { HttpException } from '@nestjs/common';
-import { Injectable, Logger, ServiceUnavailableException, BadRequestException, Optional } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException, BadRequestException, Optional, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { LlmPricingCatalogService } from './cost/llm-pricing-catalog.service';
 import { QwenProvider } from './providers/qwen.provider';
 import { DeepseekProvider } from './providers/deepseek.provider';
 import { BaseLLMProvider } from './providers/base.provider';
 import { LangfuseService } from '../../infra/langfuse/langfuse.service';
+import { RedisService } from '../../infra/redis/redis.service';
+import { resolveAppRole } from '../../common/app-role.util';
 import { ChatParams, ChatResponse, LLMProviderName, StreamChunk } from './providers/types';
 import { PromptCacheInterceptor } from './cache/prompt-cache.interceptor';
 import { SemanticCacheService, SemanticCacheType } from './cache/semantic-cache.service';
@@ -46,14 +48,15 @@ interface ProviderCircuitBreaker {
 }
 
 @Injectable()
-export class LlmGatewayService {
+export class LlmGatewayService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LlmGatewayService.name);
+  private circuitSyncTimer?: NodeJS.Timeout;
   private providers: Map<LLMProviderName, BaseLLMProvider>;
   private fallbackMap: Map<LLMProviderName, LLMProviderName> = new Map([
     ['qwen', 'deepseek'],
     ['deepseek', 'qwen'],
   ]);
-  /** 进程级 provider 状态：401/403/404 后置为 false，避免每次都打 fallback */
+  /** 进程级 + Redis 共享 provider 状态：401/403/404 后置为 false，避免每次都打 fallback */
   private providerEnabled: Map<LLMProviderName, boolean> = new Map([
     ['qwen', true],
     ['deepseek', true],
@@ -77,11 +80,92 @@ export class LlmGatewayService {
     private costTracker: SessionCostTracker,
     private quota: QuotaService,
     @Optional() private pricing: LlmPricingCatalogService = new LlmPricingCatalogService(),
+    @Optional() private readonly redis?: RedisService,
   ) {
     this.providers = new Map<LLMProviderName, BaseLLMProvider>([
       ['qwen', this.qwen],
       ['deepseek', this.deepseek],
     ]);
+  }
+
+  onModuleInit(): void {
+    if (!this.redis) return;
+    void this.syncCircuitStateFromRedis();
+    this.circuitSyncTimer = setInterval(() => {
+      void this.syncCircuitStateFromRedis();
+    }, 5_000);
+    this.circuitSyncTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.circuitSyncTimer) {
+      clearInterval(this.circuitSyncTimer);
+      this.circuitSyncTimer = undefined;
+    }
+  }
+
+  private circuitRedisKey(name: LLMProviderName): string {
+    return `llm:cb:v1:${name}`;
+  }
+
+  private persistCircuitStateToRedis(name: LLMProviderName): void {
+    if (!this.redis) return;
+    const cb = this.circuitBreakers.get(name);
+    if (!cb) return;
+    const payload = JSON.stringify({
+      state: cb.state,
+      consecutiveFailures: cb.consecutiveFailures,
+      openedAt: cb.openedAt,
+      lastError: cb.lastError,
+      enabled: this.providerEnabled.get(name) !== false,
+      disabledReason: this.providerDisabledReason.get(name),
+      updatedAt: Date.now(),
+    });
+    const ttlSec = Math.max(60, Math.ceil((this.circuitCooldownMs * 2) / 1000));
+    Promise.resolve()
+      .then(() => this.redis!.set(this.circuitRedisKey(name), payload, ttlSec))
+      .catch((err: any) => {
+        this.logger.debug(`Redis circuit sync write skipped for ${name}: ${err?.message || 'unknown'}`);
+      });
+  }
+
+  /**
+   * 从 Redis 同步跨实例共享熔断状态：确保多副本部署时单节点触发熔断后，其他副本可及时切流。
+   */
+  async syncCircuitStateFromRedis(target?: LLMProviderName): Promise<void> {
+    if (!this.redis) return;
+    const names: LLMProviderName[] = target ? [target] : ['qwen', 'deepseek'];
+    for (const name of names) {
+      try {
+        const raw = await this.redis.get(this.circuitRedisKey(name));
+        if (!raw) continue;
+        const remote = JSON.parse(raw) as {
+          state?: CircuitState;
+          consecutiveFailures?: number;
+          openedAt?: number | null;
+          lastError?: string;
+          enabled?: boolean;
+          disabledReason?: string;
+        };
+        if (remote.enabled === false) {
+          this.providerEnabled.set(name, false);
+          if (remote.disabledReason) this.providerDisabledReason.set(name, remote.disabledReason);
+        }
+        const cb = this.circuitBreakers.get(name);
+        if (!cb) continue;
+        if (remote.state === 'OPEN' && typeof remote.openedAt === 'number') {
+          if (cb.state !== 'OPEN' || (cb.openedAt ?? 0) < remote.openedAt) {
+            cb.state = 'OPEN';
+            cb.openedAt = remote.openedAt;
+            cb.consecutiveFailures = Math.max(cb.consecutiveFailures, remote.consecutiveFailures ?? this.circuitFailureThreshold);
+            cb.lastError = remote.lastError;
+            cb.halfOpenProbeInFlight = false;
+          }
+        }
+      } catch {
+        // Redis 故障时无感降级为本进程熔断，不影响主流程
+      }
+    }
   }
 
   /**
@@ -112,7 +196,8 @@ export class LlmGatewayService {
   private recordProviderSuccess(name: LLMProviderName): void {
     const cb = this.circuitBreakers.get(name);
     if (!cb) return;
-    if (cb.state !== 'CLOSED' || cb.consecutiveFailures > 0) {
+    const recovered = cb.state !== 'CLOSED' || cb.consecutiveFailures > 0;
+    if (recovered) {
       this.logger.log(`[${name}] CIRCUIT CLOSED (recovered)`);
     }
     cb.state = 'CLOSED';
@@ -120,6 +205,7 @@ export class LlmGatewayService {
     cb.openedAt = null;
     cb.halfOpenProbeInFlight = false;
     cb.lastError = undefined;
+    if (recovered) this.persistCircuitStateToRedis(name);
   }
 
   private recordProviderFailure(name: LLMProviderName, err: any): void {
@@ -142,6 +228,7 @@ export class LlmGatewayService {
       cb.openedAt = Date.now();
       cb.totalTrips += 1;
       this.logger.error(`[${name}] CIRCUIT OPEN after ${cb.consecutiveFailures} failures (cooldown=${this.circuitCooldownMs}ms): ${cb.lastError}`);
+      this.persistCircuitStateToRedis(name);
     }
   }
 
@@ -213,6 +300,7 @@ export class LlmGatewayService {
     this.providerEnabled.set(name, false);
     this.providerDisabledReason.set(name, reason);
     this.logger.error(`[${name}] DISABLED permanently: ${reason}`);
+    this.persistCircuitStateToRedis(name);
   }
 
   /**
@@ -276,6 +364,9 @@ export class LlmGatewayService {
       fallbackProvider,
       primaryExplicit: rawPrimary === 'qwen' || rawPrimary === 'deepseek',
       agentEngine,
+      appRole: resolveAppRole(),
+      distributedCircuitSync: Boolean(this.redis),
+      memoryVectorBackend: (process.env.MEMORY_VECTOR_BACKEND || 'qdrant').toLowerCase(),
       providers: Object.fromEntries(
         Object.entries(providers).map(([name, info]) => [
           name,

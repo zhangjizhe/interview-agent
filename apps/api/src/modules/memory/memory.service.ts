@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { RedisShortTermMemory, type WorkingState } from './short-term/redis-memory.store';
 import { MilvusLongTermMemory } from './long-term/milvus-memory.store';
+import { QdrantLongTermMemory } from './long-term/qdrant-memory.store';
 import { Mem0CloudMemory } from './long-term/mem0.store';
 import { ChatMessage, Memory } from './interfaces/memory-store.interface';
 
@@ -66,7 +67,15 @@ export class MemoryService {
     private shortTerm: RedisShortTermMemory,
     private milvus: MilvusLongTermMemory,
     private mem0: Mem0CloudMemory,
+    @Optional() private qdrantMemory?: QdrantLongTermMemory,
   ) {}
+
+  private vectorMemory() {
+    if (this.qdrantMemory && this.qdrantMemory.isEnabled()) {
+      return { name: 'Qdrant', store: this.qdrantMemory };
+    }
+    return { name: 'Milvus', store: this.milvus };
+  }
 
   private getMemoryKey(userId: string, content: string): string {
     return `${userId}-${hashString(content.slice(0, 50))}`;
@@ -174,13 +183,14 @@ export class MemoryService {
     const memoryKey = this.getMemoryKey(userId, validMessages.map((m) => m.content).join('|'));
     this.recordAudit(memoryKey, { action: 'create', userId, reason: 'memorize' });
 
+    const primaryVector = this.vectorMemory();
     const results = await Promise.allSettled([
-      this.milvus.memorize(userId, validMessages, 'conversation'),
+      primaryVector.store.memorize(userId, validMessages, 'conversation'),
       this.mem0.memorize(userId, validMessages),
     ]);
 
     results.forEach((r, i) => {
-      const target = i === 0 ? 'Milvus' : 'Mem0';
+      const target = i === 0 ? primaryVector.name : 'Mem0';
       if (r.status === 'rejected') {
         this.logger.warn(`${target} memorize failed: ${r.reason}`);
       } else {
@@ -197,17 +207,18 @@ export class MemoryService {
       return [];
     }
 
+    const primaryVector = this.vectorMemory();
     const results = await Promise.allSettled([
-      this.milvus.recall(userId, query, limit),
+      primaryVector.store.recall(userId, query, limit),
       this.mem0.recall(userId, query, limit),
     ]);
 
-    const milvusMemories = results[0].status === 'fulfilled' ? results[0].value : [];
+    const vectorMemories = results[0].status === 'fulfilled' ? results[0].value : [];
     const mem0Memories = results[1].status === 'fulfilled' ? results[1].value : [];
 
     const seen = new Set<string>();
     const merged: Memory[] = [];
-    for (const m of [...milvusMemories, ...mem0Memories]) {
+    for (const m of [...vectorMemories, ...mem0Memories]) {
       const key = m.content.slice(0, 50);
       if (!seen.has(key)) {
         seen.add(key);
@@ -228,9 +239,10 @@ export class MemoryService {
   }
 
   async getAllMemories(userId: string): Promise<Memory[]> {
-    const milvus = await this.milvus.getAll(userId).catch(() => []);
+    const primaryVector = this.vectorMemory();
+    const vector = await primaryVector.store.getAll(userId).catch(() => []);
     const mem0 = await this.mem0.getAll(userId).catch(() => []);
-    return [...milvus, ...mem0];
+    return [...vector, ...mem0];
   }
 
   async buildContext(sessionId: string, userId: string, query: string) {

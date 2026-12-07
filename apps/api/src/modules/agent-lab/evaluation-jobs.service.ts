@@ -6,6 +6,7 @@ import { requireTenant, tenantContext } from '../organizations/tenant-context';
 import { EvaluationService } from './evaluation.service';
 import { EvaluationCancellationError } from './evaluation-job.errors';
 import type { StartEvaluationJobDto, RunEvaluationDto } from './dto/agent.dto';
+import { resolveAppRole, shouldRunBackgroundWorkers } from '../../common/app-role.util';
 
 export const EVALUATION_JOB_LEASE_MS = 6 * 60_000;
 const JOB_CONTRACT = 'evaluation-job/v1';
@@ -24,6 +25,10 @@ export class EvaluationJobsService implements OnModuleInit, OnModuleDestroy {
   constructor(private prisma: PrismaService, private evaluations: EvaluationService) {}
 
   onModuleInit() {
+    if (!shouldRunBackgroundWorkers()) {
+      this.logger.log(`EvaluationJobsService polling disabled (APP_ROLE=${resolveAppRole()})`);
+      return;
+    }
     this.timer = setInterval(() => {
       this.tick().catch(() => this.logger.warn({ event: 'evaluation_queue_unavailable' }));
     }, 2000);

@@ -26,6 +26,10 @@ export class MilvusLongTermMemory implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    if ((process.env.MEMORY_VECTOR_BACKEND || 'qdrant').toLowerCase() !== 'milvus') {
+      this.logger.log('MilvusLongTermMemory disabled (converged to Qdrant; set MEMORY_VECTOR_BACKEND=milvus to re-enable)');
+      return;
+    }
     const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
     const qwenKey = this.config.get<string>('qwen.apiKey');
     const qwenBase = this.config.get<string>('qwen.baseUrl');
