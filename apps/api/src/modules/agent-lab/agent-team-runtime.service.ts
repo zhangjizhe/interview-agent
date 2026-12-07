@@ -20,6 +20,7 @@ import {
   resolveNextTransition,
   validateAgentTeamDefinition,
 } from './agent-team.contract';
+import { OtelGenAiTracer } from './otel-genai.tracer';
 
 export interface TeamHistoryEntry {
   seq: number;
@@ -59,6 +60,7 @@ export class AgentTeamRuntimeService {
     private readonly gateway: LlmGatewayService,
     private readonly pricing: LlmPricingCatalogService,
     @Optional() private readonly redis?: RedisService,
+    @Optional() private readonly tracer?: OtelGenAiTracer,
   ) {}
 
   private orgId() {
@@ -555,13 +557,16 @@ export class AgentTeamRuntimeService {
 
     // Text roles stream directly for low TTFT
     if (role.outputMode !== 'json') {
+      const callStart = Date.now();
+      let ttftMs: number | undefined;
       let fullText = '';
-      let usage = { promptTokens: 0, completionTokens: 0 };
+      let usage: { promptTokens: number; completionTokens: number; cachedTokens?: number } = { promptTokens: 0, completionTokens: 0 };
       let provider: string = modelConfig.provider || 'deepseek';
       let model = 'deepseek-chat';
 
       for await (const chunk of this.gateway.streamChat(baseParams, modelConfig.provider)) {
         if (chunk.content) {
+          if (ttftMs === undefined) ttftMs = Date.now() - callStart;
           fullText += chunk.content;
           await onDelta(chunk.content);
         }
@@ -571,10 +576,25 @@ export class AgentTeamRuntimeService {
       }
 
       const cost = this.pricing.estimateCall({ provider, model, ...usage });
+      const resolvedCost = cost.status === 'available' ? cost.totalCny : 0;
+      this.tracer?.recordSpan({
+        operationName: `agent_team.role.${role.id}`,
+        provider,
+        model,
+        roleId: role.id,
+        sessionId,
+        inputTokens: usage.promptTokens,
+        outputTokens: usage.completionTokens,
+        cachedTokens: usage.cachedTokens,
+        ttftMs,
+        durationMs: Date.now() - callStart,
+        costCny: resolvedCost,
+        status: 'ok',
+      });
       return {
         text: fullText,
         tokens: usage.promptTokens + usage.completionTokens,
-        costCny: cost.status === 'available' ? cost.totalCny : 0,
+        costCny: resolvedCost,
       };
     }
 

@@ -81,6 +81,8 @@ model Organization {
   labDataAudits LabDataAudit[]
   reflectionLogRecords ReflectionLog[]
   agentTeamSessions AgentTeamSession[]
+  creditAccount     TenantCreditAccount?
+  creditLedgers     TenantCreditLedger[]
   @@map("organizations")
 }
 
@@ -1852,4 +1854,57 @@ model AgentTeamSession {
   @@index([organizationId, createdByUserId, status])
   @@index([organizationId, externalSessionId])
   @@map("agent_team_sessions")
+}
+
+enum TenantPlanTier {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum CreditLedgerType {
+  GRANT
+  RESERVE
+  SETTLE
+  REFUND
+}
+
+// 租户套餐与 Credits 余额账户（支持预扣/结算/失败冲正）
+model TenantCreditAccount {
+  id              String         @id @default(cuid())
+  organizationId  String         @unique
+  organization    Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  planTier        TenantPlanTier @default(FREE)
+  balanceCny      Float          @default(10.0)
+  reservedCny     Float          @default(0.0)
+  monthlyGrantCny Float          @default(10.0)
+  totalSpentCny   Float          @default(0.0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  ledgers TenantCreditLedger[]
+
+  @@map("tenant_credit_accounts")
+}
+
+// 追加式不可变 Credits 流水账本（带幂等键防重扣）
+model TenantCreditLedger {
+  id              String              @id @default(cuid())
+  organizationId  String
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accountId       String
+  account         TenantCreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  type            CreditLedgerType
+  amountCny       Float
+  balanceAfterCny Float
+  referenceType   String
+  referenceId     String
+  idempotencyKey  String?
+  note            String?
+  createdAt       DateTime            @default(now())
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, createdAt])
+  @@index([accountId, createdAt])
+  @@map("tenant_credit_ledgers")
 }

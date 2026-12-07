@@ -80,7 +80,7 @@ const DEFAULT_TRANSITIONS: TeamTransitionDraft[] = [
 
 export function AgentTeamWorkspace() {
   const [roles, setRoles] = useState<TeamRoleDraft[]>(DEFAULT_ROLES);
-  const [transitions] = useState<TeamTransitionDraft[]>(DEFAULT_TRANSITIONS);
+  const [transitions, setTransitions] = useState<TeamTransitionDraft[]>(DEFAULT_TRANSITIONS);
   const [maxTurns, setMaxTurns] = useState(8);
   const [maxCostCny, setMaxCostCny] = useState(1.5);
   const [initialStateJson, setInitialStateJson] = useState('{"difficulty": 3, "lastScore": null}');
@@ -98,6 +98,53 @@ export function AgentTeamWorkspace() {
 
   const updateRole = (index: number, patch: Partial<TeamRoleDraft>) => {
     setRoles((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  };
+
+  const addRole = () => {
+    const nextIdx = roles.length + 1;
+    setRoles((prev) => [
+      ...prev,
+      {
+        id: `role_${nextIdx}`,
+        label: `自定义角色 ${nextIdx}`,
+        agentVersionId: `ver-role-${nextIdx}`,
+        awaitUserInput: false,
+        outputMode: 'text',
+        outputFields: '',
+        fallbackPatch: '',
+      },
+    ]);
+  };
+
+  const removeRole = (index: number) => {
+    if (roles.length <= 1) return;
+    setRoles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const addTransition = () => {
+    const first = roles[0]?.id || 'hr';
+    const second = roles[1]?.id || first;
+    setTransitions((prev) => [
+      ...prev,
+      { fromRoleId: first, field: 'lastScore', op: 'lt', value: '60', stateDelta: '自定义状态调节', toRoleId: second },
+    ]);
+  };
+
+  const updateTransition = (index: number, patch: Partial<TeamTransitionDraft>) => {
+    setTransitions((prev) => prev.map((t, i) => (i === index ? { ...t, ...patch } : t)));
+  };
+
+  const removeTransition = (index: number) => {
+    setTransitions((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const copyConfigJson = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(buildRuntimeConfigPreview(), null, 2));
+      setNotice('已复制 agent-team-v1 标准 JSON 配置到剪贴板');
+    } catch {
+      setNotice('请从右侧配置预览框手动复制 JSON');
+    }
   };
 
   const buildRuntimeConfigPreview = () => {
@@ -253,6 +300,25 @@ export function AgentTeamWorkspace() {
         </div>
       </div>
 
+      {/* 实时状态流转管道图 */}
+      <div className="team-pipeline-strip" aria-label="多角色状态流转图">
+        {roles.map((r, idx) => (
+          <div key={`pipe-${r.id}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <div className={`team-pipeline-node${session?.currentRoleId === r.id ? ' is-active' : ''}`}>
+              <strong>{r.label}</strong>
+              <small>
+                {r.id} · {r.awaitUserInput ? '挂起等回答' : r.outputMode === 'json' ? 'JSON 写状态' : '流式直出'}
+              </small>
+            </div>
+            {idx < roles.length - 1 && <span className="team-pipeline-arrow">→</span>}
+          </div>
+        ))}
+        <span className="team-pipeline-arrow">↺</span>
+        <span className="team-pill is-primary">
+          当前难度: Lv.{String(session?.state?.difficulty ?? 3)}
+        </span>
+      </div>
+
       {/* 1. 角色装配卡片 */}
       <div className="team-section-card">
         <div className="team-section-head">
@@ -281,20 +347,38 @@ export function AgentTeamWorkspace() {
                 style={{ width: 72, padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
               />
             </label>
+            <button type="button" className="team-btn" onClick={addRole}>+ 新增角色</button>
+            <button type="button" className="team-btn" onClick={copyConfigJson}>复制 JSON 配置</button>
           </div>
         </div>
         <div className="team-grid">
           {roles.map((role, idx) => (
             <article
-              key={role.id}
+              key={`${role.id}-${idx}`}
               className={`team-role-card${session?.currentRoleId === role.id ? ' is-active' : ''}`}
             >
               <div className="team-role-top">
                 <strong>{role.label}</strong>
-                <span className={`team-pill${role.awaitUserInput ? ' is-primary' : ''}`}>
-                  {role.awaitUserInput ? '输出后挂起等回答' : role.outputMode === 'json' ? 'JSON 护栏' : '自动流转'}
-                </span>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <span className={`team-pill${role.awaitUserInput ? ' is-primary' : ''}`}>
+                    {role.awaitUserInput ? '输出后挂起等回答' : role.outputMode === 'json' ? 'JSON 护栏' : '自动流转'}
+                  </span>
+                  {roles.length > 1 && (
+                    <button
+                      type="button"
+                      className="team-btn"
+                      style={{ padding: '2px 8px', fontSize: 11 }}
+                      onClick={() => removeRole(idx)}
+                    >
+                      删除
+                    </button>
+                  )}
+                </div>
               </div>
+              <label>
+                角色名称
+                <input value={role.label} onChange={(e) => updateRole(idx, { label: e.target.value })} />
+              </label>
               <label>
                 角色 ID
                 <input value={role.id} onChange={(e) => updateRole(idx, { id: e.target.value })} />
@@ -313,6 +397,15 @@ export function AgentTeamWorkspace() {
                   <option value="json">json（结构化写状态板 + 降级护栏）</option>
                 </select>
               </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexDirection: 'row' }}>
+                <input
+                  type="checkbox"
+                  checked={role.awaitUserInput}
+                  onChange={(e) => updateRole(idx, { awaitUserInput: e.target.checked })}
+                  style={{ width: 'auto' }}
+                />
+                <span>输出后挂起等待候选人输入（Checkpoint）</span>
+              </label>
               {role.outputMode === 'json' && (
                 <label>
                   降级兜底补丁 (fallbackPatch)
@@ -328,24 +421,82 @@ export function AgentTeamWorkspace() {
       <div className="team-section-card">
         <div className="team-section-head">
           <h4>2. 有界动态路由规则表（支持带环降难 / 提难）</h4>
-          <span className="team-pill">按序匹配，受 maxTurns={maxTurns} 硬围栏保护</span>
+          <div className="team-badge-row">
+            <span className="team-pill">按序匹配，受 maxTurns={maxTurns} 硬围栏保护</span>
+            <button type="button" className="team-btn" onClick={addTransition}>+ 新增路由规则</button>
+          </div>
         </div>
         <table className="team-rules-table">
           <thead>
             <tr>
               <th>来源角色</th>
-              <th>触发条件</th>
+              <th>条件字段 & 运算</th>
+              <th>阈值</th>
               <th>状态板调节</th>
               <th>目标角色</th>
+              <th>操作</th>
             </tr>
           </thead>
           <tbody>
             {transitions.map((t, i) => (
               <tr key={`${t.fromRoleId}-${t.toRoleId}-${i}`}>
-                <td><code>{t.fromRoleId}</code></td>
-                <td>{t.op === 'always' ? '默认流转 (always)' : <code>{`${t.field} ${t.op} ${t.value}`}</code>}</td>
+                <td>
+                  <select
+                    value={t.fromRoleId}
+                    onChange={(e) => updateTransition(i, { fromRoleId: e.target.value })}
+                    style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                  >
+                    {roles.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <input
+                      value={t.field}
+                      placeholder="字段(可空)"
+                      onChange={(e) => updateTransition(i, { field: e.target.value })}
+                      style={{ width: 92, padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                    />
+                    <select
+                      value={t.op}
+                      onChange={(e) => updateTransition(i, { op: e.target.value as TeamTransitionDraft['op'] })}
+                      style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                    >
+                      <option value="always">always</option>
+                      <option value="lt">lt (&lt;)</option>
+                      <option value="lte">lte (&lt;=)</option>
+                      <option value="gt">gt (&gt;)</option>
+                      <option value="gte">gte (&gt;=)</option>
+                      <option value="eq">eq (=)</option>
+                      <option value="contains">contains</option>
+                    </select>
+                  </div>
+                </td>
+                <td>
+                  <input
+                    value={t.value}
+                    disabled={t.op === 'always'}
+                    placeholder="--"
+                    onChange={(e) => updateTransition(i, { value: e.target.value })}
+                    style={{ width: 64, padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                  />
+                </td>
                 <td>{t.stateDelta}</td>
-                <td><code>{t.toRoleId}</code></td>
+                <td>
+                  <select
+                    value={t.toRoleId}
+                    onChange={(e) => updateTransition(i, { toRoleId: e.target.value })}
+                    style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1' }}
+                  >
+                    {roles.map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
+                    <option value="__END__">__END__ (结束会话)</option>
+                  </select>
+                </td>
+                <td>
+                  <button type="button" className="team-btn" style={{ padding: '3px 8px', fontSize: 11 }} onClick={() => removeTransition(i)}>
+                    移除
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

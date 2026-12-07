@@ -8,6 +8,7 @@ import { RuntimeTraceWorkspace } from './RuntimeTraceWorkspace';
 import { RunInspector } from './RunInspector';
 import { AgentBuilderWorkspace } from './AgentBuilderWorkspace';
 import { AgentTeamWorkspace } from './AgentTeamWorkspace';
+import { CommercialOpsPanel } from './CommercialOpsPanel';
 import { AccountSecurityDialog } from './AccountSecurityDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -557,6 +558,7 @@ function Overview({ data, lab, onRuntime, onMcp, onNavigate }: { data: { running
       <div className="agent-hero-actions"><button onClick={onRuntime}><Workflow size={16}/>查看编排</button><button className="quiet" onClick={onMcp}><SlidersHorizontal size={16}/>治理 MCP</button></div>
     </section>
     <GatewayRoutingStrip />
+    <CommercialOpsPanel />
     <BadCaseFlywheelPanel onNavigate={onNavigate} />
     <section className="agent-metric-grid">
       <article><span>MCP 服务</span><strong>{data.runningCount} / {data.count}</strong><small>已启用且执行绑定就绪</small></article>
