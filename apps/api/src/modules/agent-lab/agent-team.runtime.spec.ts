@@ -128,8 +128,14 @@ function createInMemoryHarness() {
     estimateCall: jest.fn(() => ({ status: 'available', totalCny: 0.01 })),
   };
 
-  const service = new AgentTeamRuntimeService(prisma, gateway, pricing, redis);
-  return { service, prisma, gateway, sessions, redisLists };
+  const credits: any = {
+    reserveCredits: jest.fn(async () => ({ reused: false })),
+    settleCredits: jest.fn(async () => ({ reused: false })),
+    refundCredits: jest.fn(async () => ({ reused: false })),
+  };
+
+  const service = new AgentTeamRuntimeService(prisma, gateway, pricing, redis, undefined, credits);
+  return { service, prisma, gateway, sessions, redisLists, credits };
 }
 
 describe('AgentTeamRuntimeService (agent-team-v1 stateful cyclic workflow)', () => {
@@ -252,5 +258,39 @@ describe('AgentTeamRuntimeService (agent-team-v1 stateful cyclic workflow)', () 
     sess = await h.service.submitTurn('user-1', sess.id, '回答3'); // turnCount = 3 === maxTurns -> COMPLETED
     expect(sess.status).toBe('COMPLETED');
     expect(sess.state).toMatchObject({ terminatedReason: 'MAX_TURNS_REACHED' });
+  });
+
+  it('wires CreditsService reserve -> settle on normal turn and reserve -> refund on failure', async () => {
+    const h = createInMemoryHarness();
+    h.gateway.chat.mockResolvedValueOnce({
+      content: '{"candidateLevel":"senior","topicPool":"sys"}',
+      usage: { promptTokens: 50, completionTokens: 20 },
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    h.gateway.streamChat.mockImplementationOnce(async function* () {
+      yield { content: '第一题', usage: { promptTokens: 50, completionTokens: 10 }, provider: 'deepseek', model: 'deepseek-chat' };
+    });
+
+    await h.service.startSession('user-1', { agentId: 'agent-team', initialInput: '简历' });
+    expect(h.credits.reserveCredits).toHaveBeenCalledTimes(1);
+    expect(h.credits.settleCredits).toHaveBeenCalledTimes(1);
+    expect(h.credits.refundCredits).toHaveBeenCalledTimes(0);
+
+    // Next session fails in streaming interviewer -> must refund reserved credits
+    h.gateway.chat.mockResolvedValueOnce({
+      content: '{"candidateLevel":"senior","topicPool":"sys"}',
+      usage: { promptTokens: 50, completionTokens: 20 },
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    h.gateway.streamChat.mockImplementationOnce(async function* () {
+      throw new Error('upstream 503');
+    });
+    await expect(
+      h.service.startSession('user-1', { agentId: 'agent-team', initialInput: '简历2' }),
+    ).rejects.toThrow(/upstream 503/);
+    expect(h.credits.reserveCredits).toHaveBeenCalledTimes(2);
+    expect(h.credits.refundCredits).toHaveBeenCalledTimes(1);
   });
 });

@@ -31,6 +31,29 @@ function createCreditsHarness() {
         accounts.set(updated.organizationId, updated);
         return updated;
       }),
+      updateMany: jest.fn(async ({ where, data }: any) => {
+        const round = (n: number) => Math.round(n * 10000) / 10000;
+        const matched = [...accounts.values()].filter((a) => {
+          if (where.id && a.id !== where.id) return false;
+          if (where.organizationId && a.organizationId !== where.organizationId) return false;
+          if (where.balanceCny?.gte !== undefined && a.balanceCny < where.balanceCny.gte) return false;
+          return true;
+        });
+        for (const existing of matched) {
+          const next: any = { ...existing, updatedAt: new Date() };
+          for (const [k, v] of Object.entries<any>(data)) {
+            if (v && typeof v === 'object' && 'increment' in v) {
+              next[k] = round((next[k] ?? 0) + v.increment);
+            } else if (v && typeof v === 'object' && 'decrement' in v) {
+              next[k] = round((next[k] ?? 0) - v.decrement);
+            } else {
+              next[k] = v;
+            }
+          }
+          accounts.set(next.organizationId, next);
+        }
+        return { count: matched.length };
+      }),
     },
     tenantCreditLedger: {
       findFirst: jest.fn(async ({ where }: any) =>
@@ -102,6 +125,34 @@ describe('Phase 3B: CreditsService & OtelGenAiTracer', () => {
     );
     expect(refunded.account.balanceCny).toBe(209.65);
     expect(refunded.account.reservedCny).toBe(0);
+  });
+
+  it('prevents concurrent overspend via atomic conditional UPDATE ... WHERE balanceCny >= amountCny', async () => {
+    const { service } = createCreditsHarness();
+    // Default FREE account starts with ¥10.00
+    await service.getOrCreateAccount('org-race');
+
+    // Launch two concurrent ¥6.00 reserves against ¥10.00 balance
+    const results = await Promise.allSettled([
+      service.reserveCredits(
+        { amountCny: 6, referenceType: 'agent-team-turn', referenceId: 's-race-1', idempotencyKey: 'race-1' },
+        'org-race',
+      ),
+      service.reserveCredits(
+        { amountCny: 6, referenceType: 'agent-team-turn', referenceId: 's-race-2', idempotencyKey: 'race-2' },
+        'org-race',
+      ),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason?.message).toContain('可用额度不足');
+
+    const summary = await service.getAccountSummary('org-race');
+    expect(summary.account.balanceCny).toBe(4);
+    expect(summary.account.reservedCny).toBe(6);
   });
 
   it('aggregates OpenTelemetry GenAI spans into TTFT P50/P95, errorRate and promptCacheHitRate', () => {

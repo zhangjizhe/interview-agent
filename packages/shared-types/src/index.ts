@@ -91,3 +91,65 @@ export interface ToolsListResponse {
   count: number;
   enabledCount: number;
 }
+
+// ─── Commercial Credits & OTEL GenAI SLI DTOs ─────────────────────────
+export type TenantPlanTier = 'FREE' | 'PRO' | 'ENTERPRISE';
+export type CreditLedgerType = 'GRANT' | 'RESERVE' | 'SETTLE' | 'REFUND';
+
+export interface TenantCreditLedgerItemDto {
+  id: string;
+  type: CreditLedgerType;
+  amountCny: number;
+  balanceAfterCny: number;
+  referenceType?: string | null;
+  referenceId?: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface TenantBillingSummaryDto {
+  account: {
+    id?: string;
+    organizationId?: string;
+    planTier: TenantPlanTier;
+    balanceCny: number;
+    reservedCny: number;
+    monthlyGrantCny: number;
+    totalSpentCny: number;
+    updatedAt?: string;
+  };
+  entitlements: {
+    maxConcurrentSessions: number;
+    maxTeamRoles: number;
+    monthlyGrantCny: number;
+    label: string;
+  };
+  unitEconomics: {
+    avgCostPerSessionCny: number;
+    estimatedRemainingSessions: number;
+    settledSessionsSampled: number;
+  };
+  recentLedgers: TenantCreditLedgerItemDto[];
+}
+
+export interface CommercialSliSummaryDto {
+  checkedAt: string;
+  gateway: {
+    configuredPrimary: string;
+    fallbackProvider: string;
+    agentEngine: string;
+    appRole?: string;
+    distributedCircuitSync?: boolean;
+    memoryVectorBackend?: string;
+    providers: Record<string, { enabled: boolean; circuitState: string; totalTrips: number }>;
+  };
+  sli: {
+    otelExporterConfigured: boolean;
+    sampledSpans: number;
+    errorRate: number;
+    ttftP50Ms: number | null;
+    ttftP95Ms: number | null;
+    promptCacheHitRate: number;
+    sampledCostCny: number;
+  };
+}

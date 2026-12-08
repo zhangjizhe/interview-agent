@@ -21,6 +21,7 @@ import {
   validateAgentTeamDefinition,
 } from './agent-team.contract';
 import { OtelGenAiTracer } from './otel-genai.tracer';
+import { CreditsService } from './credits.service';
 
 export interface TeamHistoryEntry {
   seq: number;
@@ -61,6 +62,7 @@ export class AgentTeamRuntimeService {
     private readonly pricing: LlmPricingCatalogService,
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly tracer?: OtelGenAiTracer,
+    @Optional() private readonly credits?: CreditsService,
   ) {}
 
   private orgId() {
@@ -308,6 +310,35 @@ export class AgentTeamRuntimeService {
     let turnCount = session.turnCount;
     let currentRoleId = session.currentRoleId;
     const startedAt = Date.now();
+    const turnStartCost = estimatedCost;
+    const reserveAmount = Math.min(definition.maxEstimatedCostCny, 0.5);
+    const billingKeyBase = `team-turn:${sessionId}:${seq}`;
+    let creditsReserved = false;
+
+    if (this.credits && reserveAmount > 0) {
+      await this.credits.reserveCredits({
+        amountCny: reserveAmount,
+        referenceType: 'agent-team-turn',
+        referenceId: sessionId,
+        idempotencyKey: `${billingKeyBase}:reserve`,
+      });
+      creditsReserved = true;
+    }
+
+    const settleIfReserved = async () => {
+      if (!creditsReserved || !this.credits) return;
+      creditsReserved = false;
+      const turnActualCost = Math.max(0, estimatedCost - turnStartCost);
+      await this.credits
+        .settleCredits({
+          reservedCny: reserveAmount,
+          actualCny: turnActualCost,
+          referenceType: 'agent-team-turn',
+          referenceId: sessionId,
+          idempotencyKey: `${billingKeyBase}:settle`,
+        })
+        .catch((err: any) => this.logger.warn(`AgentTeam credits settle skipped: ${err?.message || 'unknown'}`));
+    };
 
     try {
       for (let step = 0; step < definition.maxStepsPerTurn; step++) {
@@ -332,6 +363,7 @@ export class AgentTeamRuntimeService {
             { seq, type: 'done', state, status: 'COMPLETED', timestamp: new Date().toISOString() },
             sink,
           );
+          await settleIfReserved();
           return session;
         }
 
@@ -356,6 +388,7 @@ export class AgentTeamRuntimeService {
             { seq, type: 'done', state: session.state as any, status: 'COMPLETED', timestamp: new Date().toISOString() },
             sink,
           );
+          await settleIfReserved();
           return session;
         }
 
@@ -454,6 +487,7 @@ export class AgentTeamRuntimeService {
             { seq, type: 'await_input', roleId: role.id, roleLabel: role.label, state, status: 'WAITING_INPUT', timestamp: new Date().toISOString() },
             sink,
           );
+          await settleIfReserved();
           return session;
         }
 
@@ -504,6 +538,20 @@ export class AgentTeamRuntimeService {
         { seq, type: 'error', error: msg, status: 'FAILED', timestamp: new Date().toISOString() },
         sink,
       );
+      if (creditsReserved && this.credits) {
+        creditsReserved = false;
+        await this.credits
+          .refundCredits({
+            amountCny: reserveAmount,
+            referenceType: 'agent-team-turn',
+            referenceId: sessionId,
+            idempotencyKey: `${billingKeyBase}:refund`,
+            note: `执行失败自动退回: ${msg.slice(0, 140)}`,
+          })
+          .catch((refundErr: any) =>
+            this.logger.warn(`AgentTeam credits refund skipped: ${refundErr?.message || 'unknown'}`),
+          );
+      }
       throw error;
     }
   }

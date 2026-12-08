@@ -51,10 +51,11 @@ services:
       retries: 5
       start_period: 20s
 
-  # Milvus 2.x 依赖 etcd 做元数据存储
+  # Milvus 2.x 依赖 etcd 做元数据存储（P1 收敛后移入 legacy-milvus 选配 profile，默认仅启 PG+Redis+Qdrant 节省 50%+ 内存）
   milvus-etcd:
     image: quay.io/coreos/etcd:v3.5.5
     container_name: interview-milvus-etcd
+    profiles: ["legacy-milvus"]
     environment:
       ETCD_AUTO_COMPACTION_MODE: revision
       ETCD_AUTO_COMPACTION_RETENTION: '1000'
@@ -74,6 +75,7 @@ services:
     image: milvusdb/milvus:v2.5.3
     command: ["milvus", "run", "standalone"]
     container_name: interview-milvus
+    profiles: ["legacy-milvus"]
     ports:
       - '127.0.0.1:19530:19530'
       - '127.0.0.1:9091:9091'
@@ -149,6 +151,8 @@ services:
       AUTH_EMAIL_SMTP_PASSWORD: ${AUTH_EMAIL_SMTP_PASSWORD:-}
       AUTH_EMAIL_FROM: ${AUTH_EMAIL_FROM:-}
       QUOTA_MONTHLY_INTERVIEW_LIMIT: ${QUOTA_MONTHLY_INTERVIEW_LIMIT:-}
+      MEMORY_VECTOR_BACKEND: ${MEMORY_VECTOR_BACKEND:-qdrant}
+      APP_ROLE: ${APP_ROLE:-all}
       PORT: 3001
       NODE_ENV: production
     env_file:
@@ -158,7 +162,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_started
-      milvus:
+      qdrant:
         condition: service_healthy
     healthcheck:
       # node 18+ 内置 fetch，不依赖 curl

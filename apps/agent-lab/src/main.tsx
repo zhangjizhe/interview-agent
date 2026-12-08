@@ -5,15 +5,16 @@ import { KnowledgeLibraryPanel } from './KnowledgeLibraryPanel';
 import { DataGovernanceWorkspace } from './DataGovernanceWorkspace';
 import { toggleMcpServer, readMcpServers, reloadMcpServers } from './mcp-controls';
 import { RuntimeTraceWorkspace } from './RuntimeTraceWorkspace';
-import { RunInspector } from './RunInspector';
 import { AgentBuilderWorkspace } from './AgentBuilderWorkspace';
 import { AgentTeamWorkspace } from './AgentTeamWorkspace';
 import { CommercialOpsPanel } from './CommercialOpsPanel';
+import { AdminAccess } from './AdminAccess';
+import { GatewayRoutingStrip, BadCaseFlywheelPanel, PublishedVersionRollback } from './LabFlywheelPanels';
+export { BadCaseFlywheelPanel, PublishedVersionRollback };
 import { AccountSecurityDialog } from './AccountSecurityDialog';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
-  Bot,
   FileUp,
   FlaskConical,
   RefreshCw,
@@ -407,147 +408,6 @@ export function ControlCenter() {
   );
 }
 
-type BadCaseItem = {
-  runId: string;
-  agentId: string;
-  agentKey: string;
-  agentName: string;
-  agentVersionId: string;
-  version?: string | null;
-  application?: string | null;
-  status: string;
-  error?: string | null;
-  latencyMs?: number | null;
-  createdAt: string;
-  reasons: string[];
-  downvoteCount: number;
-  latestFeedback?: { category?: string | null; comment?: string | null; sourceApp?: string | null } | null;
-  promotedCaseId?: string | null;
-};
-
-type BadCaseQueueResponse = {
-  items: BadCaseItem[];
-  summary: {
-    totalBadCases: number;
-    failedRuns: number;
-    downvotedRuns: number;
-    promotedCount: number;
-    pendingTriageCount: number;
-  };
-};
-
-type GatewayRoutingSummary = {
-  configuredPrimary: string;
-  fallbackProvider: string;
-  primaryExplicit: boolean;
-  agentEngine: string;
-  providers: Record<string, { enabled: boolean; circuitState: string; consecutiveFailures: number; totalTrips: number; totalFallbacks: number }>;
-};
-
-function GatewayRoutingStrip() {
-  const gateway = useQuery<GatewayRoutingSummary | null>({
-    queryKey: ['lab-gateway-status'],
-    retry: false,
-    queryFn: () => api('/agent-lab/gateway-status'),
-  });
-  if (!gateway.data) return null;
-  const { configuredPrimary, fallbackProvider, agentEngine, providers } = gateway.data;
-  const providerPillClass = (name: string) => {
-    const info = providers[name];
-    if (!info || !info.enabled) return 'lab-pill lab-pill-danger';
-    if (info.circuitState === 'OPEN') return 'lab-pill lab-pill-danger';
-    if (info.circuitState === 'HALF_OPEN') return 'lab-pill lab-pill-warn';
-    return 'lab-pill lab-pill-ok';
-  };
-  return <section className="lab-gateway-bar" aria-label="双模型路由与引擎状态">
-    <div className="lab-gateway-pills">
-      <span className="lab-pill lab-pill-primary">主路由：{configuredPrimary.toUpperCase()}</span>
-      <span className="lab-pill">热备：{fallbackProvider.toUpperCase()}</span>
-      <span className="lab-pill">面试引擎：{agentEngine}</span>
-    </div>
-    <div className="lab-gateway-pills">
-      {Object.entries(providers).map(([name, info]) => (
-        <span key={name} className={providerPillClass(name)}>
-          {name.toUpperCase()} · {!info.enabled ? '已隔离' : info.circuitState}
-          {info.totalFallbacks > 0 ? `（降级 ${info.totalFallbacks}）` : ''}
-        </span>
-      ))}
-    </div>
-  </section>;
-}
-
-export function BadCaseFlywheelPanel({ onNavigate }: { onNavigate?: (view: 'trace' | 'evolution' | 'release') => void }) {
-  const [inspecting, setInspecting] = useState<BadCaseItem | null>(null);
-  const badCases = useQuery<BadCaseQueueResponse>({
-    queryKey: ['lab-bad-cases-queue'],
-    retry: false,
-    queryFn: () => api('/agent-lab/bad-cases?limit=20'),
-  });
-  const summary = badCases.data?.summary;
-  const items = badCases.data?.items ?? [];
-  return <section className="lab-section" aria-label="评测驱动演进飞轮与 Bad Case 待评审队列">
-    <div className="lab-section-head">
-      <div>
-        <h2>评测驱动演进飞轮（Eval-Driven Flywheel）</h2>
-        <p>消费端运行与 👎 反馈自动汇聚至此 → 脱敏沉淀为回归用例 → 门禁评测对比 → 灰度发布或秒级回滚。</p>
-      </div>
-    </div>
-    <div className="lab-flywheel-grid">
-      <article className="lab-flywheel-card">
-        <span className="lab-step-badge">STEP 1 · 捕获</span>
-        <strong>{summary ? `${summary.pendingTriageCount} 待评审` : '读取中'}</strong>
-        <small>{summary ? `失败运行 ${summary.failedRuns} · 踩反馈 ${summary.downvotedRuns}` : '仅统计真实持久化运行'}</small>
-        {onNavigate && <button type="button" onClick={() => onNavigate('trace')}>打开 Trace 排障</button>}
-      </article>
-      <article className="lab-flywheel-card">
-        <span className="lab-step-badge">STEP 2 · 沉淀</span>
-        <strong>{summary ? `${summary.promotedCount} 已沉淀` : '—'}</strong>
-        <small>点击下方任意 Bad Case 一键脱敏转入未冻结 Dataset</small>
-      </article>
-      <article className="lab-flywheel-card">
-        <span className="lab-step-badge">STEP 3 · 评测</span>
-        <strong>受控对比</strong>
-        <small>同 Dataset / 同断言契约跑出 v1 vs v2 差异证据</small>
-        {onNavigate && <button type="button" onClick={() => onNavigate('evolution')}>前往评测门禁</button>}
-      </article>
-      <article className="lab-flywheel-card">
-        <span className="lab-step-badge">STEP 4 · 发布</span>
-        <strong>秒级回滚</strong>
-        <small>支持切回任意历史 PUBLISHED 版本并写审计记录</small>
-        {onNavigate && <button type="button" onClick={() => onNavigate('release')}>前往发布与回滚</button>}
-      </article>
-    </div>
-    {badCases.isError && <p className="trace-muted">Bad Case 队列暂未就绪（不影响其他控制面操作）。</p>}
-    {!badCases.isPending && !badCases.isError && items.length === 0 && (
-      <p className="trace-muted">当前无待评审的失败运行或 👎 反馈记录。</p>
-    )}
-    {items.length > 0 && <div className="lab-list" aria-label="Bad Case 待评审列表">
-      {items.map((item) => <article className="lab-row" key={item.runId}>
-        <div>
-          <div className="lab-badcase-tags">
-            {item.reasons.map(r => (
-              <span key={r} className={r === 'RUN_FAILED' ? 'lab-pill lab-pill-danger' : 'lab-pill lab-pill-warn'}>
-                {r === 'RUN_FAILED' ? '运行失败' : '消费端 👎'}
-              </span>
-            ))}
-            <span className={item.promotedCaseId ? 'lab-pill lab-pill-ok' : 'lab-pill lab-pill-primary'}>
-              {item.promotedCaseId ? '已沉淀回归集' : '待评审'}
-            </span>
-          </div>
-          <h3>{item.agentName} <span>{item.version ?? '未知版本'}</span></h3>
-          <p>{item.application ?? '未标注应用'} · <code>{item.runId}</code> · {new Date(item.createdAt).toLocaleString()}</p>
-          {item.latestFeedback?.comment && <p className="lab-rationale">反馈：{item.latestFeedback.comment}</p>}
-          {!item.latestFeedback?.comment && item.error && <p className="lab-rationale">错误：{item.error}</p>}
-        </div>
-        <div className="lab-rollback-actions">
-          <button type="button" onClick={() => setInspecting(item)}>排查并转回归集</button>
-        </div>
-      </article>)}
-    </div>}
-    {inspecting && <RunInspector runId={inspecting.runId} agentId={inspecting.agentId} versionId={inspecting.agentVersionId} close={() => setInspecting(null)} />}
-  </section>;
-}
-
 function Overview({ data, lab, onRuntime, onMcp, onNavigate }: { data: { runningCount: number; count: number }; lab: LabDashboard; onRuntime: () => void; onMcp: () => void; onNavigate?: (view: 'trace' | 'evolution' | 'release') => void }) {
   const latestDecision = lab.decisions[0];
   return <div className="agent-page-grid">
@@ -636,55 +496,6 @@ function ExperimentComposer({ runs, createExperiment }: {
     <label>Control<select aria-label="Control run" value={controlRunId} onChange={(event) => setControlRunId(event.target.value)}><option value="">选择运行</option>{runs.map((run) => <option key={run.id} value={run.id}>{run.agent.agentKey} {run.agent.version} · {run.datasetVersion}</option>)}</select></label>
     <label>Treatment<select aria-label="Treatment run" value={treatmentRunId} onChange={(event) => setTreatmentRunId(event.target.value)}><option value="">选择运行</option>{compatibleTreatmentRuns.map((run) => <option key={run.id} value={run.id} disabled={run.id === controlRunId || run.agent.version === runs.find((item) => item.id === controlRunId)?.agent.version}>{run.agent.agentKey} {run.agent.version} · {run.datasetVersion}</option>)}</select></label>
     <button className="agent-command" onClick={() => createExperiment.mutate({ controlRunId, treatmentRunId })} disabled={!controlRunId || !treatmentRunId || controlRunId === treatmentRunId || createExperiment.isPending}>{createExperiment.isPending ? '创建中' : '创建实验'}</button>
-  </section>;
-}
-
-export function PublishedVersionRollback() {
-  const queryClient = useQueryClient();
-  const [selectedAgentId, setSelectedAgentId] = useState('');
-  const [confirmVersionId, setConfirmVersionId] = useState('');
-  const [rollbackNotice, setRollbackNotice] = useState('');
-  const agents = useQuery<Array<{ id: string; key: string; name: string; status: string; currentVersionId?: string | null; currentVersion?: { id: string; version: string; status: string } | null }>>({
-    queryKey: ['lab-release-agents'],
-    retry: false,
-    queryFn: () => api('/agent-lab/agents'),
-  });
-  const versions = useQuery<Array<{ id: string; version: string; status: string; publishedAt?: string | null; createdAt: string }>>({
-    queryKey: ['lab-release-versions', selectedAgentId],
-    enabled: Boolean(selectedAgentId),
-    retry: false,
-    queryFn: () => api(`/agent-lab/agents/${encodeURIComponent(selectedAgentId)}/versions`),
-  });
-  const rollback = useMutation({
-    mutationFn: ({ agentId, versionId }: { agentId: string; versionId: string }) =>
-      api(`/agent-lab/agents/${encodeURIComponent(agentId)}/versions/${encodeURIComponent(versionId)}/activate`, { method: 'POST' }),
-    onSuccess: (activated: any) => {
-      setConfirmVersionId('');
-      setRollbackNotice(`已安全回滚当前生效版本至 ${activated?.version || '目标已发布版本'}（已写入审计记录，不调用模型）。`);
-      void queryClient.invalidateQueries({ queryKey: ['lab-release-agents'] });
-      void queryClient.invalidateQueries({ queryKey: ['lab-release-versions', selectedAgentId] });
-      void queryClient.invalidateQueries({ queryKey: ['lab-agents'] });
-    },
-  });
-  const activeAgent = agents.data?.find(a => a.id === selectedAgentId);
-  const historicalPublished = (versions.data ?? []).filter(
-    v => v.status === 'PUBLISHED' && v.id !== activeAgent?.currentVersionId && v.id !== activeAgent?.currentVersion?.id,
-  );
-  return <section className="lab-section" aria-label="已发布版本回滚">
-    <div className="lab-section-head"><div><h2>已发布版本回滚（秒级止血）</h2><p>仅允许切换到历史上已通过门禁的 PUBLISHED 版本；立即更新消费端生效快照并留痕审计，不触发模型调用。</p></div></div>
-    <label className="lab-select-field">选择 Agent<select value={selectedAgentId} onChange={event => { setSelectedAgentId(event.target.value); setConfirmVersionId(''); setRollbackNotice(''); rollback.reset(); }}><option value="">请选择需要检查回滚的 Agent</option>{agents.data?.map(agent => <option key={agent.id} value={agent.id}>{agent.name} · {agent.key}（当前：{agent.currentVersion?.version ?? '未发布'}）</option>)}</select></label>
-    {agents.isError && <p role="alert">{diagnosticText(agents.error instanceof Error ? agents.error.message : '无法读取 Agent 列表')}</p>}
-    {selectedAgentId && versions.isPending && <p role="status">正在读取历史发布版本…</p>}
-    {selectedAgentId && versions.isError && <p role="alert">{diagnosticText(versions.error instanceof Error ? versions.error.message : '无法读取版本列表')}</p>}
-    {selectedAgentId && !versions.isPending && !versions.isError && !historicalPublished.length && <p className="trace-muted">该 Agent 暂无其他可回滚的历史已发布版本。</p>}
-    {historicalPublished.length > 0 && <div className="lab-list">{historicalPublished.map(ver => <article className="lab-row" key={ver.id}>
-      <div><div className="lab-badcase-tags"><span className="lab-pill lab-pill-ok">PUBLISHED</span><span className="lab-pill">历史可回滚版本</span></div><h3>{ver.version}</h3><p>发布时间：{ver.publishedAt ? new Date(ver.publishedAt).toLocaleString() : new Date(ver.createdAt).toLocaleString()}</p></div>
-      <div className="lab-rollback-actions">{confirmVersionId === ver.id
-        ? <><button type="button" className="agent-command" disabled={rollback.isPending} onClick={() => rollback.mutate({ agentId: selectedAgentId, versionId: ver.id })}>{rollback.isPending ? '回滚中…' : '确认回滚'}</button><button type="button" disabled={rollback.isPending} onClick={() => setConfirmVersionId('')}>取消</button></>
-        : <button type="button" disabled={rollback.isPending} onClick={() => { setConfirmVersionId(ver.id); setRollbackNotice(''); rollback.reset(); }}>回滚到此版本</button>}</div>
-    </article>)}</div>}
-    {rollback.isError && <p role="alert">{diagnosticText(rollback.error instanceof Error ? rollback.error.message : '回滚失败')}</p>}
-    {rollbackNotice && <p role="status">{rollbackNotice}</p>}
   </section>;
 }
 
@@ -833,92 +644,6 @@ function McpWorkspace({ data, health, toggle, checks, operationBusy }: {
     })}</div>
     {!visible.length && <div className="lab-empty"><Search size={22}/><h2>{data.servers.length ? '没有匹配的工具' : '当前没有工具配置'}</h2><p>{data.servers.length ? '调整名称或启用状态筛选。' : '请检查服务端 MCP 注册配置，再刷新本进程状态。'}</p></div>}
   </section>;
-}
-
-function AdminAccess({ expired = false }: { expired?: boolean }) {
-  const [userId, setUserId] = useState('');
-  const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [challengeId, setChallengeId] = useState('');
-  const [error, setError] = useState(expired ? '登录已过期，请重新登录。' : '');
-  const [notice, setNotice] = useState(() => {
-    if (sessionStorage.getItem('ia-password-changed') !== '1') return '';
-    sessionStorage.removeItem('ia-password-changed');
-    return '密码已修改，请使用新密码登录。';
-  });
-  const [pending, setPending] = useState(false);
-  const [mode, setMode] = useState<'login' | 'register' | 'login-code' | 'claim' | 'claim-code' | 'forgot' | 'reset'>('login');
-  const requestRegistrationCode = async () => {
-    setPending(true); setError(''); setNotice('');
-    try {
-      const availability = await fetch(`/api/auth/check/${encodeURIComponent(userId)}`);
-      const checked = await availability.json();
-      if (!availability.ok || checked.available !== true) throw new Error(checked.reason || '用户名不可用，请使用已有账号登录或找回密码。');
-      const response = await fetch('/api/auth/registration-code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || '验证码发送失败');
-      setChallengeId(data.challengeId); setNotice('如果邮箱可用于注册，验证码已发送，请查收邮箱。如已注册，请返回登录或找回密码。');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : '验证码发送失败'); }
-    finally { setPending(false); }
-  };
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setPending(true);
-    setError(''); setNotice('');
-    try {
-      const path = mode === 'register' ? 'register' : mode === 'login' ? 'login' : mode === 'login-code' ? 'login/verify-email' : mode === 'claim' ? 'login/claim-email' : mode === 'claim-code' ? 'login/claim-email/verify' : mode === 'forgot' ? 'password-reset/request' : 'password-reset/complete';
-      const body = mode === 'register' ? { userId, email, password, challengeId, code }
-        : mode === 'login' ? { userId, password }
-          : mode === 'login-code' ? { challengeId, code }
-            : mode === 'claim' ? { userId, password, email }
-              : mode === 'claim-code' ? { userId, email, challengeId, code }
-                : mode === 'forgot' ? { email } : { email, challengeId, code, newPassword };
-      const response = await fetch(`/api/auth/${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || '认证失败');
-      if (mode === 'register') {
-        setMode('login'); setPassword(''); setCode(''); setChallengeId('');
-        setNotice(data.role === 'ADMIN' ? '邮箱已验证，管理员账号已创建，请登录。' : '账号已创建但未获得管理员权限。');
-        return;
-      }
-      if (mode === 'login' && data.requiresEmailClaim) { setMode('claim'); setNotice('这是旧账号，请用原密码绑定并验证可收信邮箱。'); return; }
-      if (mode === 'login' && data.requiresEmailVerification) { setChallengeId(data.challengeId); setMode('login-code'); setNotice(`验证码已发送至 ${data.maskedEmail}。`); return; }
-      if (mode === 'claim') { setChallengeId(data.challengeId); setMode('claim-code'); setNotice(`验证码已发送至 ${data.maskedEmail}。`); return; }
-      if (mode === 'forgot') { setChallengeId(data.challengeId); setMode('reset'); setNotice('若该邮箱已注册且邮件服务正常，验证码会发送到该邮箱。'); return; }
-      if (mode === 'reset') { setPassword(''); setNewPassword(''); setCode(''); setMode('login'); setNotice('密码已重置，请使用新密码登录。'); return; }
-      if (data.role !== 'ADMIN') throw new Error('当前账号尚未获得 Agent Lab 管理员权限，请联系部署管理员。');
-      localStorage.setItem('ia_access_token', data.accessToken);
-      localStorage.setItem('ia_user_role', data.role);
-      localStorage.setItem('ia_userId', data.userId);
-      window.location.reload();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '认证失败');
-    } finally {
-      setPending(false);
-    }
-  };
-  const title = mode === 'register' ? '创建管理员账号' : mode === 'login-code' ? '验证登录邮箱' : mode === 'claim' || mode === 'claim-code' ? '绑定旧账号邮箱' : mode === 'forgot' || mode === 'reset' ? '找回密码' : '进入控制台';
-  return <main className="agent-access"><section><div className="agent-access-mark"><Bot size={22}/></div><p className="agent-eyebrow">AGENT LAB / CONTROL PLANE</p><h1>{title}</h1><p>管理员账号由部署允许名单授予。注册时验证邮箱，之后使用用户名和密码登录。</p><form onSubmit={submit}>
-    {mode !== 'login-code' && mode !== 'claim-code' && mode !== 'reset' && mode !== 'forgot' && <label>用户名<input value={userId} onChange={(event) => setUserId(event.target.value.toLowerCase())} autoComplete="username" required /></label>}
-    {(mode === 'login' || mode === 'register' || mode === 'claim') && <label>密码<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={12} maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required /></label>}
-    {(mode === 'register' || mode === 'claim' || mode === 'claim-code' || mode === 'forgot') && <label>邮箱<input type="email" value={email} onChange={(event) => { setEmail(event.target.value); setChallengeId(''); setCode(''); }} maxLength={254} autoComplete="email" required /></label>}
-    {mode === 'register' && <><button type="button" className="text-command" onClick={requestRegistrationCode} disabled={pending || !email}>{pending ? '正在发送…' : challengeId ? '重新发送邮箱验证码' : '发送邮箱验证码'}</button>{challengeId && <label>邮箱验证码<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>}</>}
-    {(mode === 'login-code' || mode === 'claim-code' || mode === 'reset') && <label>邮箱验证码<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>}
-    {mode === 'reset' && <label>新密码<input type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={12} maxLength={128} autoComplete="new-password" required /></label>}
-    {(mode === 'login-code' || mode === 'claim-code') && <button type="button" className="text-command" onClick={() => { setMode(mode === 'login-code' ? 'login' : 'claim'); setChallengeId(''); setCode(''); setError(''); setNotice('请再次提交账号密码以发送新验证码。'); }}>重新发送验证码</button>}
-    {mode === 'reset' && <button type="button" className="text-command" onClick={() => { setMode('forgot'); setChallengeId(''); setCode(''); setNewPassword(''); setError(''); setNotice('请重新请求找回验证码。'); }}>重新发送验证码</button>}
-    {notice && <p role="status">{notice}</p>}{error && <p className="agent-error" role="alert">{error}</p>}
-    {(mode !== 'register' || challengeId) && <button disabled={pending}>{pending ? '处理中' : mode === 'register' ? '验证并创建账号' : mode === 'login' ? '登录' : mode === 'login-code' || mode === 'claim-code' ? '验证并登录' : mode === 'claim' ? '发送绑定验证码' : mode === 'forgot' ? '发送找回验证码' : '重置密码'}</button>}
-    {mode === 'login' && <button type="button" className="text-command" onClick={() => { setMode('forgot'); setError(''); }}>忘记密码？</button>}
-    {(mode === 'login' || mode === 'register') && <button type="button" className="text-command" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); setChallengeId(''); setCode(''); }}>{mode === 'register' ? '已有账号，返回登录' : '创建管理员账号'}</button>}
-    {mode !== 'login' && mode !== 'register' && <button type="button" className="text-command" onClick={() => { setMode('login'); setError(''); setNotice(''); setChallengeId(''); setCode(''); }}>返回登录</button>}
-  </form></section><aside><p>CONTROLLED OPERATIONS</p><strong>运行、MCP、评测与发布。</strong><span>未配置的控制面能力不会显示虚构运行数据。</span></aside></main>;
 }
 
 export function LabSessionGate() {

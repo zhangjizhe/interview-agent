@@ -111,22 +111,22 @@ export class CreditsService {
       }
 
       const nextTier = (params.planTier || account.planTier) as PlanTier;
-      const nextBalance = roundCny(account.balanceCny + amountCny);
-      const updated = await tx.tenantCreditAccount.update({
-        where: { id: account.id },
+      await tx.tenantCreditAccount.updateMany({
+        where: { id: account.id, organizationId },
         data: {
           planTier: nextTier,
-          balanceCny: nextBalance,
+          balanceCny: { increment: roundCny(amountCny) },
           monthlyGrantCny: PLAN_ENTITLEMENTS[nextTier].monthlyGrantCny,
         },
       });
+      const updated = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { id: account.id } });
       const ledger = await tx.tenantCreditLedger.create({
         data: {
           organizationId,
           accountId: account.id,
           type: 'GRANT',
           amountCny: roundCny(amountCny),
-          balanceAfterCny: nextBalance,
+          balanceAfterCny: roundCny(updated.balanceCny),
           referenceType: 'admin-grant',
           referenceId: nextTier,
           idempotencyKey: params.idempotencyKey || null,
@@ -163,23 +163,31 @@ export class CreditsService {
         });
       }
 
-      if (account.balanceCny < amountCny) {
-        throw new ConflictException(`租户可用额度不足（当前 ¥${roundCny(account.balanceCny)}，需预扣 ¥${amountCny}）`);
+      // P0 并发安全：单条原子条件 UPDATE ... WHERE balanceCny >= amountCny，PostgreSQL 行级排他锁杜绝并发超扣
+      const guard = await tx.tenantCreditAccount.updateMany({
+        where: {
+          id: account.id,
+          organizationId,
+          balanceCny: { gte: amountCny },
+        },
+        data: {
+          balanceCny: { decrement: amountCny },
+          reservedCny: { increment: amountCny },
+        },
+      });
+      if (guard.count !== 1) {
+        const latest = await tx.tenantCreditAccount.findUnique({ where: { id: account.id } });
+        throw new ConflictException(`租户可用额度不足（当前 ¥${roundCny(latest?.balanceCny ?? 0)}，需预扣 ¥${amountCny}）`);
       }
 
-      const nextBalance = roundCny(account.balanceCny - amountCny);
-      const nextReserved = roundCny(account.reservedCny + amountCny);
-      const updated = await tx.tenantCreditAccount.update({
-        where: { id: account.id },
-        data: { balanceCny: nextBalance, reservedCny: nextReserved },
-      });
+      const updated = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { id: account.id } });
       const ledger = await tx.tenantCreditLedger.create({
         data: {
           organizationId,
           accountId: account.id,
           type: 'RESERVE',
           amountCny: -amountCny,
-          balanceAfterCny: nextBalance,
+          balanceAfterCny: roundCny(updated.balanceCny),
           referenceType: params.referenceType,
           referenceId: params.referenceId,
           idempotencyKey: params.idempotencyKey,
@@ -209,21 +217,27 @@ export class CreditsService {
 
       const account = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { organizationId } });
       const refundDiff = roundCny(reservedCny - actualCny);
-      const nextBalance = roundCny(Math.max(0, account.balanceCny + refundDiff));
-      const nextReserved = roundCny(Math.max(0, account.reservedCny - reservedCny));
-      const nextSpent = roundCny(account.totalSpentCny + actualCny);
+      const releaseReserved = roundCny(Math.min(account.reservedCny, reservedCny));
 
-      const updated = await tx.tenantCreditAccount.update({
-        where: { id: account.id },
-        data: { balanceCny: nextBalance, reservedCny: nextReserved, totalSpentCny: nextSpent },
+      // 原子结算：按实扣调整 balanceCny 与 reservedCny，避免并发覆盖
+      await tx.tenantCreditAccount.updateMany({
+        where: { id: account.id, organizationId },
+        data: {
+          ...(refundDiff >= 0
+            ? { balanceCny: { increment: refundDiff } }
+            : { balanceCny: { decrement: Math.min(account.balanceCny, Math.abs(refundDiff)) } }),
+          reservedCny: { decrement: releaseReserved },
+          totalSpentCny: { increment: actualCny },
+        },
       });
+      const updated = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { id: account.id } });
       const ledger = await tx.tenantCreditLedger.create({
         data: {
           organizationId,
           accountId: account.id,
           type: 'SETTLE',
           amountCny: -actualCny,
-          balanceAfterCny: nextBalance,
+          balanceAfterCny: roundCny(updated.balanceCny),
           referenceType: params.referenceType,
           referenceId: params.referenceId,
           idempotencyKey: params.idempotencyKey,
@@ -254,20 +268,23 @@ export class CreditsService {
       }
 
       const account = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { organizationId } });
-      const nextBalance = roundCny(account.balanceCny + amountCny);
-      const nextReserved = roundCny(Math.max(0, account.reservedCny - amountCny));
+      const releaseReserved = roundCny(Math.min(account.reservedCny, amountCny));
 
-      const updated = await tx.tenantCreditAccount.update({
-        where: { id: account.id },
-        data: { balanceCny: nextBalance, reservedCny: nextReserved },
+      await tx.tenantCreditAccount.updateMany({
+        where: { id: account.id, organizationId },
+        data: {
+          balanceCny: { increment: amountCny },
+          reservedCny: { decrement: releaseReserved },
+        },
       });
+      const updated = await tx.tenantCreditAccount.findUniqueOrThrow({ where: { id: account.id } });
       const ledger = await tx.tenantCreditLedger.create({
         data: {
           organizationId,
           accountId: account.id,
           type: 'REFUND',
           amountCny,
-          balanceAfterCny: nextBalance,
+          balanceAfterCny: roundCny(updated.balanceCny),
           referenceType: params.referenceType,
           referenceId: params.referenceId,
           idempotencyKey: params.idempotencyKey,
