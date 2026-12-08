@@ -20,6 +20,7 @@ import {
 import { inferReleaseGate } from '../inference/release-gate-inference';
 import { DecisionLedgerService } from '../inference/decision-ledger.service';
 import { DecisionDomain } from '@prisma/client';
+import { LabOperationRecorder, recordLabOperationWithFallback } from './lab-operation-recorder.service';
 
 const INTERVIEW_AGENT_KEY = 'interview-interviewer';
 const INTERVIEW_AGENT_VERSION = '1.0.0';
@@ -84,6 +85,7 @@ export class AgentRegistryService {
     private readonly prisma: PrismaService,
     private readonly decisionLedger: DecisionLedgerService,
     @Optional() @Inject('CONFIGURED_RUNTIME') private readonly configured?: ConfiguredRuntimeService,
+    @Optional() private readonly operationRecorder?: LabOperationRecorder,
   ) {}
 
   async listAgents(userId: string) {
@@ -266,49 +268,69 @@ export class AgentRegistryService {
     });
   }
 
+  private async recordPublishOperation(actorId: string, objectId: string, outcome: 'SUCCEEDED' | 'REJECTED') {
+    await recordLabOperationWithFallback(
+      this.operationRecorder,
+      this.prisma,
+      actorId,
+      'AGENT_VERSION_PUBLISH',
+      'AGENT_VERSION',
+      objectId,
+      'unknown-version',
+      outcome,
+    );
+  }
+
   async publishVersion(userId: string, agentId: string, versionId: string) {
-    const workspace = await this.getOrCreateDefaultWorkspace(userId);
-    const version = await this.requireVersion(workspace.id, agentId, versionId);
-    if (['single-agent-v1', 'finite-workflow-v1'].includes(String((version.runtimeConfig as any)?.adapter))) {
-      await this.configured!.prepare(version, workspace.id, false);
-    }
-    if (version.status === 'PUBLISHED') {
-      const result = {
-        ...version,
-        releaseGate: {
-          outcome: { allowed: true, reason: '版本已发布，无需重复执行发布门禁。' },
-          ruleSetVersion: 'release-gate/v1',
-          matchedRules: ['RG-000:already-published'],
-          evidence: { agentVersionId: version.id },
-        },
-      };
-      await this.recordReleaseGate(agentId, version.id, userId, result.releaseGate);
-      return result;
-    }
+    try {
+      const workspace = await this.getOrCreateDefaultWorkspace(userId);
+      const version = await this.requireVersion(workspace.id, agentId, versionId);
+      if (['single-agent-v1', 'finite-workflow-v1'].includes(String((version.runtimeConfig as any)?.adapter))) {
+        await this.configured!.prepare(version, workspace.id, false);
+      }
+      if (version.status === 'PUBLISHED') {
+        const result = {
+          ...version,
+          releaseGate: {
+            outcome: { allowed: true, reason: '版本已发布，无需重复执行发布门禁。' },
+            ruleSetVersion: 'release-gate/v1',
+            matchedRules: ['RG-000:already-published'],
+            evidence: { agentVersionId: version.id },
+          },
+        };
+        await this.recordReleaseGate(agentId, version.id, userId, result.releaseGate);
+        await this.recordPublishOperation(userId, version.id, 'SUCCEEDED');
+        return result;
+      }
 
-    const releaseGate = await this.getReleaseGateForVersion(agentId, version.id);
-    await this.recordReleaseGate(agentId, version.id, userId, releaseGate);
-    if (!releaseGate.outcome.allowed) {
-      throw new ConflictException(releaseGate.outcome.reason);
-    }
+      const releaseGate = await this.getReleaseGateForVersion(agentId, version.id);
+      await this.recordReleaseGate(agentId, version.id, userId, releaseGate);
+      if (!releaseGate.outcome.allowed) {
+        throw new ConflictException(releaseGate.outcome.reason);
+      }
 
-    const published = await this.prisma.$transaction(async (tx) => {
-      const changed = await tx.agent.updateMany({
-        where: { id: agentId, workspaceId: workspace.id, currentVersionId: releaseGate.expectedCurrentVersionId },
-        data: { status: 'ACTIVE', currentVersionId: version.id },
+      const published = await this.prisma.$transaction(async (tx) => {
+        const changed = await tx.agent.updateMany({
+          where: { id: agentId, workspaceId: workspace.id, currentVersionId: releaseGate.expectedCurrentVersionId },
+          data: { status: 'ACTIVE', currentVersionId: version.id },
+        });
+        if (changed.count !== 1) throw new ConflictException('当前基线已改变，请重新核验发布门禁');
+        const published = await tx.agentVersion.update({
+          where: { id: version.id },
+          data: {
+            status: 'PUBLISHED',
+            publishedAt: version.publishedAt ?? new Date(),
+          },
+        });
+        return published;
       });
-      if (changed.count !== 1) throw new ConflictException('当前基线已改变，请重新核验发布门禁');
-      const published = await tx.agentVersion.update({
-        where: { id: version.id },
-        data: {
-          status: 'PUBLISHED',
-          publishedAt: version.publishedAt ?? new Date(),
-        },
-      });
-      return published;
-    });
 
-    return { ...published, releaseGate };
+      await this.recordPublishOperation(userId, published.id, 'SUCCEEDED');
+      return { ...published, releaseGate };
+    } catch (error) {
+      await this.recordPublishOperation(userId, versionId, 'REJECTED');
+      throw error;
+    }
   }
 
   async getReleaseGate(userId: string, agentId: string, versionId: string) {

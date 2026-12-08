@@ -8,6 +8,7 @@ import { LlmModule } from '../llm/llm.module';
 import { ConfiguredRuntimeService } from './configured-runtime.service';
 import { AgentLabController } from './agent-lab.controller';
 import { AgentLabService } from './agent-lab.service';
+import { LabOperationRecorder } from './lab-operation-recorder.service';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../infra/prisma/prisma.module';
 import { AgentModule } from '../agent/agent.module';
@@ -44,6 +45,7 @@ import { CommercialOpsController } from './commercial-ops.controller';
   controllers: [DataGovernanceController, AgentLabController, AgentRegistryController, AgentRuntimeController, EvaluationController, ApplicationController, ControlledEvolutionController, AgentTeamController, CommercialOpsController],
   providers: [
     DataGovernanceService,
+    LabOperationRecorder,
     AgentLabService,
     ConfiguredRuntimeService,
     { provide: 'CONFIGURED_RUNTIME', useExisting: ConfiguredRuntimeService },
@@ -71,6 +73,7 @@ import { CommercialOpsController } from './commercial-ops.controller';
     OtelGenAiTracer,
   ],
   exports: [
+    LabOperationRecorder,
     ConfiguredRunJobsService,
     AgentRegistryService,
     AgentRuntimeService,

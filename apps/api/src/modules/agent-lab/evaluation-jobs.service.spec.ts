@@ -2,6 +2,7 @@ jest.mock('../../infra/prisma/prisma.service', () => ({ PrismaService: class {} 
 jest.mock('./evaluation.service', () => ({ EvaluationService: class {} }));
 import { ConflictException } from '@nestjs/common';
 import { EvaluationJobsService, EVALUATION_JOB_LEASE_MS } from './evaluation-jobs.service';
+import { LabOperationRecorder } from './lab-operation-recorder.service';
 import { tenantContext } from '../organizations/tenant-context';
 
 describe('durable evaluation jobs', () => {
@@ -12,9 +13,10 @@ describe('durable evaluation jobs', () => {
   beforeEach(() => {
     prisma = { organization: { findMany: jest.fn().mockResolvedValue([{ id: 'org' }]) }, user: { findFirst: jest.fn().mockResolvedValue({ role: 'ADMIN' }) },
       agentEvaluationRun: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]),
-        create: jest.fn(async ({ data }) => ({ id: 'job', ...data })), updateMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+        create: jest.fn(async ({ data }) => ({ id: 'job', ...data })), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      labOperationLog: { create: jest.fn().mockResolvedValue({ id: 'op-1' }) } };
     evaluations = { prepareEvaluation: jest.fn().mockResolvedValue(prepared), runEvaluation: jest.fn().mockResolvedValue({}), getEvaluation: jest.fn() };
-    jobs = new EvaluationJobsService(prisma, evaluations);
+    jobs = new EvaluationJobsService(prisma, evaluations, new LabOperationRecorder(prisma));
   });
   afterEach(() => jobs.onModuleDestroy());
   it('persists PENDING and returns a receipt without calling a model', async () => {
@@ -101,5 +103,30 @@ describe('durable evaluation jobs', () => {
     expect(update.data).toMatchObject({ status: 'FAILED', metrics: { repeatCount: 3, budget: { spentCny: 0.07, costEvidenceStatus: 'unavailable' } } });
     expect(Date.now() - update.where.heartbeatAt.lt.getTime()).toBeGreaterThanOrEqual(EVALUATION_JOB_LEASE_MS);
     expect(evaluations.runEvaluation).not.toHaveBeenCalled();
+  });
+  it('records EVALUATION_CANCEL SUCCEEDED and REJECTED operation logs', async () => {
+    evaluations.getEvaluation.mockResolvedValue({ id: 'job-1', requestKey: 'fixture', status: 'PENDING' });
+    await scope(() => jobs.cancel('admin', 'job-1'));
+    expect(prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'admin',
+        action: 'EVALUATION_CANCEL',
+        objectType: 'EVALUATION_RUN',
+        objectId: 'job-1',
+        outcome: 'SUCCEEDED',
+      },
+    });
+
+    evaluations.getEvaluation.mockResolvedValue({ id: 'job-legacy', requestKey: null, status: 'RUNNING' });
+    await expect(scope(() => jobs.cancel('admin', 'job-legacy'))).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'admin',
+        action: 'EVALUATION_CANCEL',
+        objectType: 'EVALUATION_RUN',
+        objectId: 'job-legacy',
+        outcome: 'REJECTED',
+      },
+    });
   });
 });

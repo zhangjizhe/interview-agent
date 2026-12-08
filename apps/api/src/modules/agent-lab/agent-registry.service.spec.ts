@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { AgentRegistryService } from './agent-registry.service';
+import { LabOperationRecorder } from './lab-operation-recorder.service';
 import { buildStratifiedEvaluationEvidence } from '../inference/evaluation-statistics';
 
 function releaseMetrics(score = 100) {
@@ -56,6 +57,9 @@ function createPrismaMock() {
     },
     agentEvaluationRun: {
       findFirst: jest.fn(),
+    },
+    labOperationLog: {
+      create: jest.fn().mockResolvedValue({ id: 'op-1' }),
     },
   };
   prisma.$transaction = jest.fn(async (callback: (tx: any) => unknown) => callback(prisma));
@@ -322,5 +326,68 @@ describe('AgentRegistryService', () => {
     expect(prisma.agentVersion.update).not.toHaveBeenCalled();
     expect(prisma.agent.updateMany).not.toHaveBeenCalled();
     expect(JSON.stringify(ledger.record.mock.calls)).toContain('RG-023:final-output-contract-required');
+  });
+ });
+
+ describe('publishVersion operation telemetry', () => {
+  it('records SUCCEEDED for new publish and idempotent already-published, and REJECTED when gate denies', async () => {
+    const prisma = createPrismaMock();
+    const ledger = createDecisionLedgerMock();
+    const service: any = new AgentRegistryService(
+      prisma,
+      ledger as any,
+      undefined,
+      new LabOperationRecorder(prisma),
+    );
+
+    // 1) New publish succeeds
+    prisma.agentVersion.findFirst.mockResolvedValue({ id: 'ver-draft', agentId: 'agent-1', status: 'DRAFT' });
+    prisma.agentVersion.update.mockResolvedValue({ id: 'ver-draft', agentId: 'agent-1', status: 'PUBLISHED' });
+    jest.spyOn(service, 'getReleaseGateForVersion').mockResolvedValue({
+      outcome: { allowed: true, reason: 'ok' },
+      expectedCurrentVersionId: null,
+      evidence: {},
+    });
+    await service.publishVersion('user-a', 'agent-1', 'ver-draft');
+    expect(prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-a',
+        action: 'AGENT_VERSION_PUBLISH',
+        objectType: 'AGENT_VERSION',
+        objectId: 'ver-draft',
+        outcome: 'SUCCEEDED',
+      },
+    });
+
+    // 2) Already published idempotent success
+    prisma.agentVersion.findFirst.mockResolvedValue({ id: 'ver-pub', agentId: 'agent-1', status: 'PUBLISHED' });
+    await service.publishVersion('user-a', 'agent-1', 'ver-pub');
+    expect(prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-a',
+        action: 'AGENT_VERSION_PUBLISH',
+        objectType: 'AGENT_VERSION',
+        objectId: 'ver-pub',
+        outcome: 'SUCCEEDED',
+      },
+    });
+
+    // 3) Gate denied -> REJECTED
+    prisma.agentVersion.findFirst.mockResolvedValue({ id: 'ver-bad', agentId: 'agent-1', status: 'DRAFT' });
+    jest.spyOn(service, 'getReleaseGateForVersion').mockResolvedValue({
+      outcome: { allowed: false, reason: 'gate denied' },
+      expectedCurrentVersionId: null,
+      evidence: {},
+    });
+    await expect(service.publishVersion('user-a', 'agent-1', 'ver-bad')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-a',
+        action: 'AGENT_VERSION_PUBLISH',
+        objectType: 'AGENT_VERSION',
+        objectId: 'ver-bad',
+        outcome: 'REJECTED',
+      },
+    });
   });
  });

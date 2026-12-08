@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -6,6 +6,16 @@ import { PrismaService } from '../../infra/prisma/prisma.service';
 import { loadGoldenDataset } from '../../evals/golden-dataset.schema';
 import { ConfigService } from '@nestjs/config';
 import { requireTenant } from '../organizations/tenant-context';
+import {
+  LabOperationActionName,
+  LabOperationObjectName,
+  LabOperationOutcomeName,
+  LabOperationRecorder,
+  OPERATION_ACTIONS,
+  OPERATION_OBJECTS,
+  OPERATION_OUTCOMES,
+  safeOperationObjectId,
+} from './lab-operation-recorder.service';
 
 const RELEASE_THRESHOLDS = {
   qualityScore: 0.7,
@@ -78,28 +88,12 @@ type OperationLogQuery = {
   limit?: string;
 };
 
-const OPERATION_ACTIONS = [
-  'MCP_CONFIG_RELOAD',
-  'RECORDED_IMPORT_SUBMIT',
-  'RECORDED_IMPORT_EXECUTE',
-  'EXPERIMENT_CREATE',
-  'RELEASE_DECISION_RECORD',
-  'RETENTION_EXECUTE',
-] as const;
-const OPERATION_OBJECTS = [
-  'MCP_REGISTRY',
-  'RECORDED_IMPORT',
-  'EXPERIMENT',
-  'RELEASE_DECISION',
-  'RETENTION_POLICY',
-] as const;
-const OPERATION_OUTCOMES = ['SUCCEEDED', 'REJECTED'] as const;
-
 @Injectable()
 export class AgentLabService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config?: ConfigService,
+    @Optional() private readonly operationRecorder?: LabOperationRecorder,
   ) {}
 
   async dashboard() {
@@ -787,16 +781,20 @@ export class AgentLabService {
   }
 
   private safeOperationObjectId(value: string | undefined, fallback: string) {
-    return value && /^[a-zA-Z0-9._-]{1,128}$/.test(value) ? value : fallback;
+    return safeOperationObjectId(value, fallback);
   }
 
-  private async recordOperation(
+  async recordOperation(
     actorId: string,
-    action: (typeof OPERATION_ACTIONS)[number],
-    objectType: (typeof OPERATION_OBJECTS)[number],
+    action: LabOperationActionName,
+    objectType: LabOperationObjectName,
     objectId: string,
-    outcome: (typeof OPERATION_OUTCOMES)[number],
+    outcome: LabOperationOutcomeName,
   ) {
+    if (this.operationRecorder) {
+      await this.operationRecorder.record(actorId, action, objectType, objectId, outcome);
+      return;
+    }
     await this.prisma.labOperationLog.create({
       data: { actorId, action, objectType, objectId, outcome },
     });

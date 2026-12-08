@@ -1,5 +1,6 @@
 import { AgentTeamRuntimeService, TeamStreamEvent } from './agent-team-runtime.service';
 import { validateAgentTeamDefinition } from './agent-team.contract';
+import { LabOperationRecorder } from './lab-operation-recorder.service';
 
 function createInMemoryHarness() {
   const sessions = new Map<string, any>();
@@ -80,6 +81,9 @@ function createInMemoryHarness() {
     agentVersion: {
       findFirst: jest.fn(async ({ where }: any) => versionMap[where.id] || null),
     },
+    labOperationLog: {
+      create: jest.fn(async ({ data }: any) => ({ id: 'op-1', ...data })),
+    },
     agentTeamSession: {
       create: jest.fn(async ({ data }: any) => {
         const record = { id: `sess-${seqId++}`, createdAt: new Date(), updatedAt: new Date(), ...data };
@@ -134,7 +138,15 @@ function createInMemoryHarness() {
     refundCredits: jest.fn(async () => ({ reused: false })),
   };
 
-  const service = new AgentTeamRuntimeService(prisma, gateway, pricing, redis, undefined, credits);
+  const service = new AgentTeamRuntimeService(
+    prisma,
+    gateway,
+    pricing,
+    redis,
+    undefined,
+    credits,
+    new LabOperationRecorder(prisma),
+  );
   return { service, prisma, gateway, sessions, redisLists, credits };
 }
 
@@ -292,5 +304,87 @@ describe('AgentTeamRuntimeService (agent-team-v1 stateful cyclic workflow)', () 
     ).rejects.toThrow(/upstream 503/);
     expect(h.credits.reserveCredits).toHaveBeenCalledTimes(2);
     expect(h.credits.refundCredits).toHaveBeenCalledTimes(1);
+  });
+
+  it('records TEAM_SESSION_START and TEAM_SESSION_TURN SUCCEEDED and REJECTED operation logs', async () => {
+    const h = createInMemoryHarness();
+    h.gateway.chat.mockResolvedValueOnce({
+      content: '{"candidateLevel":"senior","topicPool":"sys"}',
+      usage: { promptTokens: 50, completionTokens: 20 },
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    h.gateway.streamChat.mockImplementationOnce(async function* () {
+      yield { content: '第一题', usage: { promptTokens: 50, completionTokens: 10 }, provider: 'deepseek', model: 'deepseek-chat' };
+    });
+
+    const paused = await h.service.startSession('user-1', { agentId: 'agent-team', initialInput: '简历' });
+    expect(h.prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-1',
+        action: 'TEAM_SESSION_START',
+        objectType: 'TEAM_SESSION',
+        objectId: paused.id,
+        outcome: 'SUCCEEDED',
+      },
+    });
+
+    h.gateway.chat.mockResolvedValueOnce({
+      content: '{"lastScore":80,"weakness":"none"}',
+      usage: { promptTokens: 50, completionTokens: 20 },
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    h.gateway.streamChat.mockImplementationOnce(async function* () {
+      yield { content: '第二题', usage: { promptTokens: 50, completionTokens: 10 }, provider: 'deepseek', model: 'deepseek-chat' };
+    });
+
+    await h.service.submitTurn('user-1', paused.id, '我的回答');
+    expect(h.prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-1',
+        action: 'TEAM_SESSION_TURN',
+        objectType: 'TEAM_SESSION',
+        objectId: paused.id,
+        outcome: 'SUCCEEDED',
+      },
+    });
+
+    // Rejected startSession (stream failure after session created)
+    h.gateway.chat.mockResolvedValueOnce({
+      content: '{"candidateLevel":"senior","topicPool":"sys"}',
+      usage: { promptTokens: 50, completionTokens: 20 },
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+    });
+    h.gateway.streamChat.mockImplementationOnce(async function* () {
+      throw new Error('upstream 503');
+    });
+    await expect(
+      h.service.startSession('user-1', { agentId: 'agent-team', initialInput: '简历2' }),
+    ).rejects.toThrow(/upstream 503/);
+    expect(h.prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-1',
+        action: 'TEAM_SESSION_START',
+        objectType: 'TEAM_SESSION',
+        objectId: 'sess-2',
+        outcome: 'REJECTED',
+      },
+    });
+
+    // Rejected submitTurn (missing session)
+    await expect(
+      h.service.submitTurn('user-1', 'sess-missing', '我的回答'),
+    ).rejects.toThrow(/不存在或无权访问/);
+    expect(h.prisma.labOperationLog.create).toHaveBeenLastCalledWith({
+      data: {
+        actorId: 'user-1',
+        action: 'TEAM_SESSION_TURN',
+        objectType: 'TEAM_SESSION',
+        objectId: 'sess-missing',
+        outcome: 'REJECTED',
+      },
+    });
   });
 });

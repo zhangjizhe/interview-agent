@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infra/prisma/prisma.service';
@@ -7,6 +7,7 @@ import { EvaluationService } from './evaluation.service';
 import { EvaluationCancellationError } from './evaluation-job.errors';
 import type { StartEvaluationJobDto, RunEvaluationDto } from './dto/agent.dto';
 import { resolveAppRole, shouldRunBackgroundWorkers } from '../../common/app-role.util';
+import { LabOperationRecorder, recordLabOperationWithFallback } from './lab-operation-recorder.service';
 
 export const EVALUATION_JOB_LEASE_MS = 6 * 60_000;
 const JOB_CONTRACT = 'evaluation-job/v1';
@@ -22,7 +23,11 @@ export class EvaluationJobsService implements OnModuleInit, OnModuleDestroy {
   private stopping = false;
   private cursor?: string;
 
-  constructor(private prisma: PrismaService, private evaluations: EvaluationService) {}
+  constructor(
+    private prisma: PrismaService,
+    private evaluations: EvaluationService,
+    @Optional() private readonly operationRecorder?: LabOperationRecorder,
+  ) {}
 
   onModuleInit() {
     if (!shouldRunBackgroundWorkers()) {
@@ -85,23 +90,48 @@ export class EvaluationJobsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async cancel(userId: string, evaluationId: string) {
-    const scope = requireTenant();
-    if (scope.userId !== userId) throw new ForbiddenException('取消需要当前认证身份');
-    const job = await this.evaluations.getEvaluation(userId, evaluationId);
-    if (!job.requestKey) throw new ConflictException('历史同步任务不能由新队列取消');
-    const requestedAt = new Date();
-    const metrics = (job.metrics ?? {}) as Record<string, any>;
-    if (job.status === 'PENDING') {
-      await this.prisma.agentEvaluationRun.updateMany({ where: { id: job.id, status: 'PENDING' }, data: {
-        status: 'CANCELLED', cancelRequestedAt: requestedAt, completedAt: requestedAt, leaseOwner: null,
-        error: 'EVALUATION_CANCELLED：排队任务已取消，未启动模型。',
-        metrics: { ...metrics, budget: { ...metrics.budget, status: 'cancelled', spentCny: 0, costEvidenceStatus: 'available' } },
-      } });
+    try {
+      const scope = requireTenant();
+      if (scope.userId !== userId) throw new ForbiddenException('取消需要当前认证身份');
+      const job = await this.evaluations.getEvaluation(userId, evaluationId);
+      if (!job.requestKey) throw new ConflictException('历史同步任务不能由新队列取消');
+      const requestedAt = new Date();
+      const metrics = (job.metrics ?? {}) as Record<string, any>;
+      if (job.status === 'PENDING') {
+        await this.prisma.agentEvaluationRun.updateMany({ where: { id: job.id, status: 'PENDING' }, data: {
+          status: 'CANCELLED', cancelRequestedAt: requestedAt, completedAt: requestedAt, leaseOwner: null,
+          error: 'EVALUATION_CANCELLED：排队任务已取消，未启动模型。',
+          metrics: { ...metrics, budget: { ...metrics.budget, status: 'cancelled', spentCny: 0, costEvidenceStatus: 'available' } },
+        } });
+      }
+      // Claim and cancellation can race. Recheck RUNNING regardless of the earlier
+      // read; keep the lease and active-job constraint until in-flight work settles.
+      await this.prisma.agentEvaluationRun.updateMany({ where: { id: job.id, status: 'RUNNING', cancelRequestedAt: null }, data: { cancelRequestedAt: requestedAt } });
+      const result = await this.evaluations.getEvaluation(userId, evaluationId);
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'EVALUATION_CANCEL',
+        'EVALUATION_RUN',
+        job.id,
+        'unknown-evaluation',
+        'SUCCEEDED',
+      );
+      return result;
+    } catch (error) {
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'EVALUATION_CANCEL',
+        'EVALUATION_RUN',
+        evaluationId,
+        'unknown-evaluation',
+        'REJECTED',
+      );
+      throw error;
     }
-    // Claim and cancellation can race. Recheck RUNNING regardless of the earlier
-    // read; keep the lease and active-job constraint until in-flight work settles.
-    await this.prisma.agentEvaluationRun.updateMany({ where: { id: job.id, status: 'RUNNING', cancelRequestedAt: null }, data: { cancelRequestedAt: requestedAt } });
-    return this.evaluations.getEvaluation(userId, evaluationId);
   }
 
   /** Poll durable records, rotate organizations fairly, and atomically claim
