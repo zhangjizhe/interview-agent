@@ -13,6 +13,27 @@ jest.mock('./agent-runtime.service', () => ({
 import { InterviewLabBridgeService } from './interview-lab-bridge.service';
 
 describe('InterviewLabBridgeService', () => {
+  function makePrisma() {
+    const snapshots = new Map<string, any>();
+    return {
+      applicationRun: {
+        create: jest.fn().mockResolvedValue({ id: 'link-1' }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      agentVersion: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      interviewSessionSnapshot: {
+        findFirst: jest.fn(async ({ where }: any) => snapshots.get(where.interviewId) ?? null),
+        create: jest.fn(async ({ data }: any) => {
+          const row = { id: `snap-${snapshots.size + 1}`, createdAt: new Date(), ...data };
+          snapshots.set(data.interviewId, row);
+          return row;
+        }),
+      },
+    };
+  }
+
   it('为 Interview 回合创建带 externalSessionId 的 Lab Run 关联', async () => {
     const applications = {
       bootstrapInterviewApplication: jest.fn().mockResolvedValue({
@@ -33,7 +54,7 @@ describe('InterviewLabBridgeService', () => {
       completeExternalRun: jest.fn(),
       failExternalRun: jest.fn(),
     };
-    const prisma: any = { applicationRun: { create: jest.fn().mockResolvedValue({ id: 'link-1' }) } };
+    const prisma: any = makePrisma();
     const service = new InterviewLabBridgeService(applications as any, runtime as any, prisma);
 
     const result = await service.startTurn(
@@ -51,7 +72,7 @@ describe('InterviewLabBridgeService', () => {
         externalRunId: 'interview-1',
         input: expect.objectContaining({ message: '请开始第一题', position: '后端工程师' }),
       }),
-      expect.objectContaining({ applicationId: 'application-1', adapterId: 'interview-turn', requestedAdapterId: 'legacy-sse-bridge' }),
+      expect.objectContaining({ applicationId: 'application-1', adapterId: 'interview-turn', requestedAdapterId: 'legacy-sse-bridge', persistedSession: true }),
     );
     expect(prisma.applicationRun.create).toHaveBeenCalledWith({
       data: {
@@ -71,7 +92,7 @@ describe('InterviewLabBridgeService', () => {
     const application = { id: 'application-1', agentId: 'agent-1', agent: { currentVersion } };
     const applications = { bootstrapInterviewApplication: jest.fn().mockResolvedValue(application) };
     const runtime = { startExternalRun: jest.fn().mockResolvedValue({ id: 'run-1', agentVersionId: 'version-1' }), failExternalRun: jest.fn().mockResolvedValue({ status: 'FAILED' }) };
-    const prisma = { applicationRun: { create: jest.fn().mockResolvedValue({ id: 'link-1' }) } };
+    const prisma: any = makePrisma();
     return { application, applications, runtime, prisma, service: new InterviewLabBridgeService(applications as any, runtime as any, prisma as any) };
   }
   const interview = { id: 'interview-1', position: 'Backend', level: 'P6' };
@@ -130,5 +151,115 @@ describe('InterviewLabBridgeService', () => {
     expect(f.prisma.interview.update).not.toHaveBeenCalled();
     await expect(f.service.completeTurn('run-1', 12 as any)).rejects.toThrow('回合输出无效');
     expect(f.runtime.completeExternalRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the persisted session snapshot on subsequent turns even after a newer version is published', async () => {
+    const f = fixture();
+    await f.service.bindSessionSnapshot('user-a', 'interview-1');
+    Object.assign(f.application.agent.currentVersion, { id: 'version-2', version: '2.0.0', systemPrompt: 'New policy v2' });
+
+    const turn = await f.service.startTurn('user-a', interview, 'Next turn');
+    expect(f.applications.bootstrapInterviewApplication).toHaveBeenCalledTimes(1);
+    expect(f.runtime.startExternalRun).toHaveBeenCalledWith(
+      'user-a',
+      'agent-1',
+      expect.objectContaining({ agentVersionId: 'version-1' }),
+      expect.objectContaining({ persistedSession: true }),
+    );
+    expect(turn).toMatchObject({ approvedPolicy: 'Approved policy', agentVersion: { id: 'version-1', version: '1.0.0' } });
+  });
+
+  it('returns the existing snapshot when concurrent bindSessionSnapshot hits a unique constraint race', async () => {
+    const f = fixture();
+    const existing = {
+      id: 'snap-existing',
+      interviewId: 'interview-1',
+      applicationId: 'application-1',
+      agentId: 'agent-1',
+      agentVersionId: 'version-1',
+      version: '1.0.0',
+      adapterId: 'legacy-sse-bridge',
+      systemPrompt: 'Existing policy',
+      fingerprints: null,
+      createdAt: new Date(),
+    };
+    f.prisma.interviewSessionSnapshot.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(existing);
+    f.prisma.interviewSessionSnapshot.create.mockRejectedValueOnce(Object.assign(new Error('Unique violation'), { code: 'P2002' }));
+
+    const result = await f.service.bindSessionSnapshot('user-a', 'interview-1');
+    expect(result).toBe(existing);
+  });
+
+  it('backfills a legacy interview from its earliest ApplicationRun version instead of current published v2', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-1',
+      run: { agentVersionId: 'version-1' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce({
+      id: 'version-1',
+      version: '1.0.0',
+      status: 'ARCHIVED',
+      systemPrompt: 'Legacy policy v1',
+      runtimeConfig: { adapter: 'interview-multi-agent' },
+      modelConfig: null,
+      toolBindings: null,
+      knowledgeBindings: null,
+      memoryBindings: null,
+    });
+
+    const bound = await f.service.bindSessionSnapshot('user-a', 'interview-legacy');
+    expect(f.prisma.applicationRun.findFirst).toHaveBeenCalledWith({
+      where: { externalSessionId: 'interview-legacy' },
+      orderBy: { createdAt: 'asc' },
+      select: { runId: true, run: { select: { agentVersionId: true } } },
+    });
+    expect(bound).toMatchObject({
+      interviewId: 'interview-legacy',
+      agentVersionId: 'version-1',
+      version: '1.0.0',
+      systemPrompt: 'Legacy policy v1',
+    });
+  });
+
+  it('backfills a legacy interview even when its historical AgentVersion is ARCHIVED', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-archived',
+      run: { agentVersionId: 'version-1' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce({
+      id: 'version-1',
+      version: '1.0.0',
+      status: 'ARCHIVED',
+      systemPrompt: 'Archived legacy policy v1',
+      runtimeConfig: { adapter: 'interview-multi-agent' },
+      modelConfig: null,
+      toolBindings: null,
+      knowledgeBindings: null,
+      memoryBindings: null,
+    });
+
+    const bound = await f.service.bindSessionSnapshot('user-a', 'interview-legacy-archived');
+    expect(bound).toMatchObject({
+      interviewId: 'interview-legacy-archived',
+      agentVersionId: 'version-1',
+      version: '1.0.0',
+      systemPrompt: 'Archived legacy policy v1',
+    });
+  });
+
+  it('fails with ConflictException instead of binding current when historical ApplicationRun version is missing', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-1',
+      run: { agentVersionId: 'version-missing' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce(null);
+
+    await expect(f.service.bindSessionSnapshot('user-a', 'interview-legacy')).rejects.toThrow('回填会话快照');
+    expect(f.prisma.interviewSessionSnapshot.create).not.toHaveBeenCalled();
   });
 });

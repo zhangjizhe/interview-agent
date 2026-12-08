@@ -1,5 +1,12 @@
 # Current state
 
+2026-12-06 B3 第一项 Interview 会话级版本快照（分支 `feat/b3-interview-session-snapshots`，基线 `df2f93b89172aa437a28176e0b67425dc15c1b0b` / PR #90 squash，未合并、未部署）：
+- **源码已核对**：`InterviewLabBridgeService.startTurn` 原先每回合都读取 `agent.currentVersion`，`Interview` 无会话级版本快照持久化。B1a、B1b、PR #89、PR #90 没有重做。
+- **本轮改动**：新增 `InterviewSessionSnapshot`（`interview_session_snapshots`）表及复合租户外键迁移；`startInterview` 与 `startTurn` 通过 `bindSessionSnapshot` 写一次绑定已发布版本快照，后续回合与历史读取（`getInterview` / `listInterviews`，不含 `systemPrompt`）继续使用原快照，新发布只影响新会话；`RuntimeEnvelope.agentVersionSnapshot` 在会话快照路径标记 `scope: 'session', persistedSession: true`。
+- **本轮实际验证**：`prisma generate`、`apps/api` `tsc --noEmit`、改动文件 ESLint `--max-warnings 0`、相关 Jest 8 套件 / 67 项通过（含真实 HTTP/SSE 入口跨版本与跨租户回归 `interview-session-snapshot.spec.ts`）。证据见 [会话级版本快照](../acceptance/INTERVIEW_SESSION_SNAPSHOT_EVIDENCE.md)。
+- **未跑**：全量 Jest、Web / Agent Lab、隔离 PostgreSQL 实库套件、隔离 Docker、浏览器黄金链、真实模型和部署。
+- **边界**：完整 B1、B2、B3 仍未关闭（`turnId`、`rubric` 指纹、面试蓝图、可靠恢复、报告→训练→复测、状态机枚举仍为缺口）。整包仍是 NOT_ACCEPTED。
+
 2026-12-03 B2 首个只读知识工具（分支 `cursor/b2-knowledge-read-tool-df77`，基线 `986456682b195d58c35134952763f4cdfc2a9e53` / PR #89，未合并、未部署）：
 - **源码已核对**：配置运行原先直接读资料集合并写 `data.read`。非空工具绑定和记忆绑定仍拒绝。`executor.ts` 仍可直接调 MCP。B1a、B1b 和 PR #89 的信封、事件、Interview 适配器没有重做。
 - **本轮改动**：只有 `knowledge.read` 从 `ConfiguredRuntimeService.execute` 进入 ToolRunner。带一次调用预算、进程内禁用、服务端审批和资料引用。Trace 回执不含资料正文。没有新表，没有新账本类型，没有记忆绑定。

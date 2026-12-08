@@ -9,8 +9,8 @@ export type RuntimeVersionSnapshot = {
   id: string | null;
   version: string | null;
   status: string | null;
-  scope: 'turn';
-  persistedSession: false;
+  scope: 'turn' | 'session';
+  persistedSession: boolean;
   fingerprints: {
     prompt: string | null;
     runtimeConfig: string | null;
@@ -108,6 +108,25 @@ function freeze<T>(value: T): T {
   return value;
 }
 
+export function versionFingerprints(version: {
+  systemPrompt?: unknown;
+  runtimeConfig?: unknown;
+  modelConfig?: unknown;
+  toolBindings?: unknown;
+  knowledgeBindings?: unknown;
+  memoryBindings?: unknown;
+}) {
+  return {
+    prompt: fingerprint(version.systemPrompt),
+    runtimeConfig: fingerprint(version.runtimeConfig),
+    modelPolicy: fingerprint(version.modelConfig),
+    tools: fingerprint(version.toolBindings),
+    knowledge: fingerprint(version.knowledgeBindings),
+    memory: fingerprint(version.memoryBindings),
+    rubric: null,
+  };
+}
+
 export function createRuntimeEnvelope(source: {
   organizationId: unknown;
   workspaceId: string;
@@ -119,6 +138,7 @@ export function createRuntimeEnvelope(source: {
   parentRunId: string | null;
   requestKey: string | null;
   purpose: RuntimePurpose;
+  persistedSession?: boolean;
   version: {
     id?: unknown;
     version?: unknown;
@@ -137,6 +157,7 @@ export function createRuntimeEnvelope(source: {
 }): RuntimeEnvelope {
   const version = source.version ?? {};
   const budget = readBudget(version.runtimeConfig);
+  const persistedSession = source.persistedSession === true;
   const envelope: RuntimeEnvelope = {
     schemaVersion: RUNTIME_ENVELOPE_SCHEMA_VERSION,
     organizationId: textOrNull(source.organizationId),
@@ -154,17 +175,9 @@ export function createRuntimeEnvelope(source: {
       id: textOrNull(version.id),
       version: typeof version.version === 'string' ? version.version : null,
       status: typeof version.status === 'string' ? version.status : null,
-      scope: 'turn',
-      persistedSession: false,
-      fingerprints: {
-        prompt: fingerprint(version.systemPrompt),
-        runtimeConfig: fingerprint(version.runtimeConfig),
-        modelPolicy: fingerprint(version.modelConfig),
-        tools: fingerprint(version.toolBindings),
-        knowledge: fingerprint(version.knowledgeBindings),
-        memory: fingerprint(version.memoryBindings),
-        rubric: null,
-      },
+      scope: persistedSession ? 'session' : 'turn',
+      persistedSession,
+      fingerprints: versionFingerprints(version),
     },
     input: cloneInput(source.input),
     capabilities: [...source.capabilities],

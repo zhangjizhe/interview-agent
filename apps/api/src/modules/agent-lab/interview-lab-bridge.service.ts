@@ -4,6 +4,24 @@ import { AgentRuntimeService } from './agent-runtime.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
 import { ApplicationAdapterRegistry, INTERVIEW_TURN_ADAPTER_ID, requestedApplicationAdapterId } from './application-adapter';
 import { classifyRuntimeFailure } from './runtime-event';
+import { versionFingerprints } from './runtime-envelope';
+
+export type BoundSessionSnapshot = {
+  id: string;
+  interviewId: string;
+  applicationId: string;
+  agentId: string;
+  agentVersionId: string;
+  version: string;
+  adapterId: string;
+  systemPrompt: string;
+  fingerprints: unknown;
+  createdAt: Date;
+};
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { code?: unknown }).code === 'P2002');
+}
 
 @Injectable()
 export class InterviewLabBridgeService {
@@ -19,34 +37,151 @@ export class InterviewLabBridgeService {
     this.applicationAdapters = applicationAdapters ?? new ApplicationAdapterRegistry();
   }
 
-  async startTurn(userId: string, interview: { id: string; position: string; level: string }, message: string) {
+  /**
+   * Bind an immutable AgentVersion snapshot to an Interview session (write-once).
+   * Subsequent publications do not alter already-bound sessions.
+   */
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options?: { requirePublished?: true },
+  ): Promise<BoundSessionSnapshot>;
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options: { requirePublished: false },
+  ): Promise<BoundSessionSnapshot | null>;
+  async bindSessionSnapshot(
+    userId: string,
+    interviewId: string,
+    options: { requirePublished?: boolean } = {},
+  ): Promise<BoundSessionSnapshot | null> {
+    const existing = await this.prisma.interviewSessionSnapshot.findFirst({
+      where: { interviewId },
+    });
+    if (existing) {
+      return existing;
+    }
+
     const application = await this.applications.bootstrapInterviewApplication(userId);
     const requestedAdapterId = requestedApplicationAdapterId(application.config);
-    const adapter = this.applicationAdapters.resolve(requestedAdapterId);
-    const currentVersion = application.agent.currentVersion;
-    const rawProvider = (currentVersion?.modelConfig as { provider?: unknown } | null)?.provider;
+    this.applicationAdapters.resolve(requestedAdapterId);
+
+    const earliestAppRun = await this.prisma.applicationRun.findFirst({
+      where: { externalSessionId: interviewId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        runId: true,
+        run: {
+          select: {
+            agentVersionId: true,
+          },
+        },
+      },
+    });
+
+    let targetVersion: {
+      id: string;
+      version: string;
+      systemPrompt: string;
+      fingerprints: ReturnType<typeof versionFingerprints>;
+    } | null = null;
+
+    if (earliestAppRun) {
+      const historicalVersionId = earliestAppRun.run?.agentVersionId;
+      if (!historicalVersionId) {
+        throw new ConflictException('Interview 历史回合缺少可用 AgentVersion，无法回填会话快照');
+      }
+      const historicalVersion = await this.prisma.agentVersion.findFirst({
+        where: { id: historicalVersionId, agentId: application.agentId },
+        select: {
+          id: true,
+          version: true,
+          systemPrompt: true,
+          runtimeConfig: true,
+          modelConfig: true,
+          toolBindings: true,
+          knowledgeBindings: true,
+          memoryBindings: true,
+        },
+      });
+      if (!historicalVersion) {
+        throw new ConflictException('Interview 历史回合绑定的 AgentVersion 不可用，无法回填会话快照');
+      }
+      targetVersion = {
+        id: historicalVersion.id,
+        version: historicalVersion.version,
+        systemPrompt: historicalVersion.systemPrompt,
+        fingerprints: versionFingerprints(historicalVersion),
+      };
+    } else {
+      const currentVersion = application.agent.currentVersion;
+      // Copy published primitives synchronously before the next await so a concurrent
+      // publication cannot mutate the version attributed to this session.
+      targetVersion = currentVersion && currentVersion.status === 'PUBLISHED' ? {
+        id: currentVersion.id,
+        version: currentVersion.version,
+        systemPrompt: currentVersion.systemPrompt,
+        fingerprints: versionFingerprints(currentVersion),
+      } : null;
+      if (!targetVersion) {
+        if (options.requirePublished === false) return null;
+        throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
+      }
+    }
+
+    try {
+      return await this.prisma.interviewSessionSnapshot.create({
+        data: {
+          interviewId,
+          applicationId: application.id,
+          agentId: application.agentId,
+          agentVersionId: targetVersion.id,
+          version: targetVersion.version,
+          adapterId: requestedAdapterId,
+          systemPrompt: targetVersion.systemPrompt,
+          fingerprints: targetVersion.fingerprints as any,
+        },
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        const raced = await this.prisma.interviewSessionSnapshot.findFirst({
+          where: { interviewId },
+        });
+        if (raced) return raced;
+      }
+      throw error;
+    }
+  }
+
+  async startTurn(userId: string, interview: { id: string; position: string; level: string }, message: string) {
+    const snapshot = await this.bindSessionSnapshot(userId, interview.id);
+    const versionRow = await this.prisma.agentVersion?.findFirst?.({
+      where: { id: snapshot.agentVersionId },
+      select: { modelConfig: true },
+    });
+    const rawProvider = (versionRow?.modelConfig as { provider?: unknown } | null | undefined)?.provider;
     const preferredProvider: 'deepseek' | 'qwen' | undefined =
       rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
-    // Copy the published primitives before the next await. A later publication
-    // must not change the policy attributed to this turn.
-    const publishedSnapshot = currentVersion && currentVersion.status === 'PUBLISHED' ? {
-      id: currentVersion.id,
-      version: currentVersion.version,
-      status: 'PUBLISHED' as const,
-      systemPrompt: currentVersion.systemPrompt,
-    } : null;
+    const adapter = this.applicationAdapters.resolve(snapshot.adapterId);
     const command = adapter.planTurn({
-      applicationId: application.id,
-      agentId: application.agentId,
+      applicationId: snapshot.applicationId,
+      agentId: snapshot.agentId,
       interview,
       message,
-      publishedSnapshot,
+      publishedSnapshot: {
+        id: snapshot.agentVersionId,
+        version: snapshot.version,
+        status: 'PUBLISHED',
+        systemPrompt: snapshot.systemPrompt,
+      },
     });
     if (command.type === 'reject') throw new ConflictException(command.reason);
     const run = await this.runtime.startExternalRun(userId, command.agentId, command.request, {
       applicationId: command.association.applicationId,
       adapterId: adapter.manifest.id,
-      requestedAdapterId,
+      requestedAdapterId: snapshot.adapterId,
+      persistedSession: true,
     });
     try {
       if (run.agentVersionId !== command.agentVersion.id) {

@@ -237,7 +237,7 @@ export class AgentRuntimeService {
     userId: string,
     agentId: string,
     dto: RunAgentDto,
-    context?: { applicationId?: string | null; adapterId?: string; requestedAdapterId?: string | null },
+    context?: { applicationId?: string | null; adapterId?: string; requestedAdapterId?: string | null; persistedSession?: boolean },
   ) {
     const workspace = await this.getOrCreateDefaultWorkspace(userId);
     const agent = await this.prisma.agent.findFirst({
@@ -294,6 +294,7 @@ export class AgentRuntimeService {
       parentRunId: null,
       requestKey: null,
       purpose: 'PRODUCTION',
+      persistedSession: context?.persistedSession === true,
       version,
       input: dto.input,
       capabilities: ['message'],
