@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, CircleDot, Play, RefreshCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
+import { getSession } from '../utils/auth';
+import { beginInterviewStart, clearInterviewStartReceipt, practiceStartRequestInit } from '../utils/interview-start';
 import type { TargetJob } from '../utils/training';
 
 interface TrainingRecommendation {
@@ -26,7 +28,11 @@ interface TrainingRecommendation {
 
 async function requireJson(response: Response, fallback: string) {
   const data = await safeJson(response);
-  if (!response.ok || data?._error) throw new Error(data?.message || fallback);
+  if (!response.ok || data?._error) {
+    const error = new Error(data?.message || fallback) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
   return data;
 }
 
@@ -149,14 +155,21 @@ export function TrainingPage() {
     actionBusy.current = true;
     setPendingAction({ id: recommendation.id, kind });
     setActionError('');
+    const userId = getSession()?.userId || '';
     try {
       if (activeJob?.id !== recommendation.targetJobId || activeJob.profileVersion !== recommendation.targetJobProfileVersion) throw new Error('当前岗位已变化，请更新建议后核验。');
+      const started = kind === 'retest' ? beginInterviewStart(userId, {
+        mode: 'SKILL_PRACTICE',
+        targetJobId: recommendation.targetJobId,
+        practiceSkillId: recommendation.skillId,
+        trainingRecommendationId: recommendation.id,
+      }) : null;
+      if (started && 'blocked' in started) throw new Error('上一次练习创建尚未核对，不能换一场。请到练习页确认后再创建。');
       const data = await requestAction(
         kind === 'complete' ? `/api/interview/training-recommendations/${recommendation.id}/complete` : '/api/interview/start',
-        kind === 'complete' ? { method: 'POST' } : {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetJobId: recommendation.targetJobId, mode: 'SKILL_PRACTICE', practiceSkillId: recommendation.skillId, trainingRecommendationId: recommendation.id }),
-        },
+        kind === 'complete' || !started || !('key' in started)
+          ? { method: 'POST' }
+          : practiceStartRequestInit(started.key, started.body),
         '训练操作失败，请更新建议后核验。',
       );
       if (actionScope.current !== scope) return;
@@ -166,9 +179,11 @@ export function TrainingPage() {
           && data.interview?.id === data.interviewId && data.interview.targetJobId === recommendation.targetJobId
           && data.interview.practiceSkillId === recommendation.skillId && data.interview.mode === 'SKILL_PRACTICE';
       if (!valid) throw new Error('训练操作结果未确认，请更新建议后核验。');
+      if (kind === 'retest') clearInterviewStartReceipt(userId);
       await queryClient.invalidateQueries({ queryKey: ['training-recommendations', recommendation.targetJobId] });
       if (actionScope.current === scope && kind === 'retest') navigate(`/interview/${encodeURIComponent(data.interviewId)}`);
     } catch (error) {
+      if (kind === 'retest' && error instanceof Error && (error as Error & { status?: number }).status === 429) clearInterviewStartReceipt(userId);
       if (actionScope.current === scope) setActionError(error instanceof Error ? error.message : '训练操作失败，请更新建议后核验。');
     } finally {
       if (actionScope.current === scope) { actionBusy.current = false; setPendingAction(null); }
@@ -176,16 +191,16 @@ export function TrainingPage() {
   };
 
   if (jobsQuery.isLoading || recommendationsQuery.isLoading) {
-    return <div className="mx-auto max-w-6xl px-4 py-10 text-sm text-slate-600">正在加载训练建议...</div>;
+    return <div className="studio-page"><p role="status" className="studio-card studio-empty"><span className="page-spinner-ring" aria-hidden="true" />正在加载训练建议...</p></div>;
   }
   if (jobsQuery.isError || recommendationsQuery.isError) {
     const failedQuery = jobsQuery.isError ? jobsQuery : recommendationsQuery;
-    return <div className="mx-auto max-w-6xl px-4 py-10 text-sm text-red-700">
+    return <div className="studio-page"><section className="studio-card studio-empty">
       <p role="alert">训练建议暂时无法加载。请重新加载核验最新状态。</p>
-      <button type="button" disabled={failedQuery.isFetching} onClick={() => void failedQuery.refetch()} className="mt-3 border border-slate-300 px-3 py-2 disabled:opacity-50">
+      <button type="button" disabled={failedQuery.isFetching} onClick={() => void failedQuery.refetch()} className="studio-button secondary">
         {failedQuery.isFetching ? '正在重新加载' : '重新加载'}
       </button>
-    </div>;
+    </section></div>;
   }
   if (!activeJob) {
     return <div className="studio-page"><header className="studio-page-heading"><p className="studio-eyebrow">TRAIN / 定向训练</p><h1>训练建议</h1><p>训练来自正式面试中的技能证据，先明确准备方向。</p></header><section className="studio-card studio-empty"><CircleDot size={28} aria-hidden="true"/><h2>请先设置当前目标岗位。</h2><p>设置岗位后完成一次模拟面试，再根据评价生成可追溯的训练建议。</p><Link to="/prepare/jobs" className="studio-button primary">设置目标岗位</Link><Link to="/interviews" className="studio-button secondary">查看面试记录</Link></section></div>;
@@ -193,65 +208,65 @@ export function TrainingPage() {
 
   const recommendations = recommendationsQuery.data || [];
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-10">
-      <header className="mb-7 flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <p className="text-sm font-medium text-blue-700">定向训练</p>
-          <h1 className="mt-1 text-2xl font-semibold">训练建议</h1>
-          <p className="mt-2 text-sm text-slate-600">{activeJob.title}{activeJob.level ? ` · ${activeJob.level}` : ''}</p>
+    <div className="studio-page workspace-page">
+      <header className="training-toolbar">
+        <div className="studio-page-heading">
+          <p className="studio-eyebrow">TRAIN / 定向训练</p>
+          <h1>训练建议</h1>
+          <p>{activeJob.title}{activeJob.level ? ` · ${activeJob.level}` : ''}</p>
         </div>
-        <button type="button" onClick={refresh} disabled={refreshPending || pendingAction !== null} className="inline-flex h-10 items-center gap-2 border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:text-slate-400">
+        <button type="button" onClick={refresh} disabled={refreshPending || pendingAction !== null} className="studio-button secondary">
           <RefreshCw className={`h-4 w-4 ${refreshPending ? 'animate-spin' : ''}`} aria-hidden="true" />
           {refreshPending ? '更新中' : '更新建议'}
         </button>
       </header>
-      {refreshRecommendations.isError && refreshRecommendations.variables?.scope === actionScope.current && <p role="alert" className="mb-5 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{refreshError}</p>}
+      {refreshRecommendations.isError && refreshRecommendations.variables?.scope === actionScope.current && <p role="alert" className="studio-notice danger">{refreshError}</p>}
 
-      {actionError && <p role="alert" className="mb-5 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{actionError}</p>}
+      {actionError && <p role="alert" className="studio-notice danger">{actionError}</p>}
 
       {recommendations.length === 0 ? (
-        <section className="border border-slate-200 bg-white p-6">
-          <CircleDot className="h-5 w-5 text-slate-400" aria-hidden="true" />
-          <h2 className="mt-3 text-base font-semibold">还没有可开始的训练</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">当前没有可追溯的训练建议。完成带技能证据的正式面试后，更新建议以查看下一步。</p>
-          <Link to="/practice" className="mt-4 inline-flex h-10 items-center gap-2 bg-blue-600 px-3 text-sm font-medium text-white hover:bg-blue-700"><Play className="h-4 w-4" aria-hidden="true" />开始完整模拟</Link>
+        <section className="studio-card studio-empty">
+          <CircleDot size={26} aria-hidden="true" />
+          <h2>还没有可开始的训练</h2>
+          <p>当前没有可追溯的训练建议。完成带技能证据的正式面试后，更新建议以查看下一步。</p>
+          <Link to="/practice" className="studio-button primary"><Play size={16} aria-hidden="true" />开始完整模拟</Link>
         </section>
       ) : (
-        <div className="space-y-3">
+        <div className="training-list">
           {recommendations.map((recommendation) => (
-            <article key={recommendation.id} className="border border-slate-200 bg-white p-5">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+            <article key={recommendation.id} className={`studio-card training-card ${recommendation.status === 'READY' ? 'is-ready' : recommendation.status === 'COMPLETED' ? 'is-done' : 'is-retest'}`}>
+              <header>
                 <div>
-                  <div className="flex items-center gap-2">
-                    {recommendation.status === 'READY' ? <CircleDot className="h-4 w-4 text-amber-600" aria-hidden="true" /> : <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />}
-                    <h2 className="text-base font-semibold">{recommendation.skill.name}</h2>
-                  </div>
-                  <p className="mt-2 text-sm leading-6 text-slate-700">{recommendation.objective}</p>
-                  {recommendation.sourceEvidence.reason && <p className="mt-2 text-sm text-slate-600">{recommendation.sourceEvidence.reason}</p>}
+                  <h2>
+                    {recommendation.status === 'READY' ? <CircleDot size={16} color="#a56a00" aria-hidden="true" /> : <CheckCircle2 size={16} color="#197a52" aria-hidden="true" />}
+                    {recommendation.skill.name}
+                  </h2>
+                  <p className="objective">{recommendation.objective}</p>
+                  {recommendation.sourceEvidence.reason && <p className="reason">{recommendation.sourceEvidence.reason}</p>}
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="studio-action-row">
                   {recommendation.status === 'READY' && (
-                    <button type="button" onClick={() => void performAction('complete', recommendation)} disabled={pendingAction !== null || refreshPending} aria-busy={pendingAction?.id === recommendation.id} className="inline-flex items-center gap-2 border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <button type="button" onClick={() => void performAction('complete', recommendation)} disabled={pendingAction !== null || refreshPending} aria-busy={pendingAction?.id === recommendation.id} className="studio-button secondary">
+                      <CheckCircle2 size={16} aria-hidden="true" />
                       {pendingAction?.id === recommendation.id && pendingAction.kind === 'complete' ? '正在记录' : '完成训练'}
                     </button>
                   )}
                   {recommendation.status === 'COMPLETED' && (
-                    <button type="button" onClick={() => void performAction('retest', recommendation)} disabled={pendingAction !== null || refreshPending} aria-busy={pendingAction?.id === recommendation.id} className="inline-flex items-center gap-2 bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
-                      <Play className="h-4 w-4" aria-hidden="true" />
+                    <button type="button" onClick={() => void performAction('retest', recommendation)} disabled={pendingAction !== null || refreshPending} aria-busy={pendingAction?.id === recommendation.id} className="studio-button primary">
+                      <Play size={16} aria-hidden="true" />
                       {pendingAction?.id === recommendation.id && pendingAction.kind === 'retest' ? '正在创建复测' : '开始复测'}
                     </button>
                   )}
                   {recommendation.status === 'RETEST_STARTED' && (
-                    <span className="inline-flex items-center gap-2 border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-medium text-blue-800">
-                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                    <span className="training-status">
+                      <RefreshCw size={16} aria-hidden="true" />
                       复测进行中
                     </span>
                   )}
                 </div>
-              </div>
+              </header>
               {recommendation.prompts.length > 0 && (
-                <ul className="mt-4 space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                <ul className="training-prompts">
                   {recommendation.prompts.map((prompt) => <li key={prompt}>{prompt}</li>)}
                 </ul>
               )}

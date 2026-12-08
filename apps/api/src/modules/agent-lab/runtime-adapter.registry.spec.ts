@@ -1,5 +1,6 @@
 import { RuntimeAdapterRegistry, RuntimeAdapter } from './runtime-adapter.registry';
 import { createBuiltinRuntimeAdapters } from './builtin-runtime.adapters';
+import { createRuntimeEnvelope } from './runtime-envelope';
 
 const context = { userId: 'user', workspaceId: 'workspace', version: { systemPrompt: 'Synthetic prompt' }, input: { message: 'Synthetic input' },
   allowDraft: false, bypassSemanticCache: true, externalRunId: 'session' };
@@ -50,5 +51,24 @@ describe('RuntimeAdapter registration and dispatch contract', () => {
   it('rejects a missing configured implementation before execution', async () => {
     const adapter = createBuiltinRuntimeAdapters({} as any).resolve('single-agent-v1');
     await expect(adapter.prepare(context)).rejects.toThrow('配置运行时不可用');
+  });
+
+  function envelope(capabilities: readonly string[] = ['message'], userId = 'user') {
+    return createRuntimeEnvelope({
+      organizationId: 'org-server', workspaceId: 'workspace', userId, applicationKey: null, applicationId: null,
+      sessionId: 'session', runId: 'run', parentRunId: null, requestKey: null, purpose: 'PRODUCTION',
+      version: context.version, input: context.input, capabilities, declaredCapabilities: ['message'], startedAt: null,
+    });
+  }
+
+  it.each(['interview-multi-agent', 'single-agent-v1', 'finite-workflow-v1'])('rejects a %s envelope that asks for an undeclared capability before the engine runs', async id => {
+    const multi = { isEnabled: jest.fn().mockReturnValue(true), run: jest.fn() };
+    const configured = { prepare: jest.fn(), execute: jest.fn() };
+    const adapter = createBuiltinRuntimeAdapters(multi as any, configured as any).resolve(id);
+    await expect(adapter.prepare({ ...context, envelope: envelope(['message', 'tools']) })).rejects.toThrow('身份或能力');
+    await expect(adapter.execute({ ...context, envelope: envelope(['message'], 'other-user'), run: { id: 'run' }, prepared: {} })).rejects.toThrow('身份或能力');
+    expect(multi.run).not.toHaveBeenCalled();
+    expect(configured.prepare).not.toHaveBeenCalled();
+    expect(configured.execute).not.toHaveBeenCalled();
   });
 });

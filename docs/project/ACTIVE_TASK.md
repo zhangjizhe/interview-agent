@@ -1,11 +1,15 @@
 # Active task
 
-2026-11-26 — User explicitly requested redeployment of updated articles, continuing the supervised Gemini release.
+2026-12-03 — B2 只做首个只读知识工具。分支 `cursor/b2-knowledge-read-tool-df77`，从已合入的 `986456682b195d58c35134952763f4cdfc2a9e53`（PR #89）开出。`knowledge.read` 从配置运行进入 ToolRunner。记忆绑定、MCP 历史入口和其余工具没有迁。完整 B1 仍未关闭。整包仍 NOT_ACCEPTED。不要合并，不要部署，不要写依赖审计豁免，不要开始 B3–B6。
 
-Canonical article source is the tracked examples/portfolio-site/src/articles.json; its hash differs from both native published copies. Preserve article routes/dates, runtime secrets, original data volumes and rollback. Do not publish arbitrary uncommitted workspace or .workbuddy.
+证据：../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。上一片信封证据仍在 ../acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
 
-PR82 at420857a remained red: Builder pending test passed after repair; Golden Interview now failed because completed ChatBubble direct text shares its node with new feedback controls. Separate answer text from controls without weakening the exact-text/persistence assertions; require new matching green push/PR CI before release. Portfolio77 build/38 tests and Bubble8 tests passed this round; root lint/Web types passed.
+2026-12-02 — 开源 SaaS 第四片：信任与发布门。已随基线 `2f0cea5` / PR #88 合入。实现分支 `cursor/trust-release-gate-efef`。登录隔离、开始请求回执和最终评价重叠派发已有当时的测试；隔离脚本第二次退出码 0。HTTPS 只验证了未接入 Compose 的示例。整包仍 NOT_ACCEPTED。不要把恢复演练写成生产 RPO/RTO。
 
-Original server API restarted on its original image after checking zero pending Runs/tasks; readiness200. No candidate app deployed yet. See ../acceptance/REDEPLOY_2026-11-25.md and REDEPLOY_ARTICLES_2026-11-26.md. Whole product remains NOT_ACCEPTED.
+证据：../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。第三片黄金链在 `86d4a43`。费用对账仍开放，见 TASKS.md。
 
-2026-11-26 — article content release COMPLETED for the remote Intel Mac native 8787 at 1f7d190, after matching green push/PR CI (45734426232 rerun success, 45734433784 success, all 10 PR82 checks pass, CLEAN). Only articles.json/site-html.mjs were replaced, with backup, rollback script and independent hash/health/route/security checks. Public route `https://zhezone.cn` (named tunnel -> host.docker.internal:8787) was then verified: HTTP/2 200, 全部 77 篇, health articles 77 with agentConfigured true, negative route 404 and all security headers. Development Mac 8787, the separately hosted Site (still 11 articles), single-primary ownership and the PR82 merge remain out of scope. Whole product NOT_ACCEPTED.
+2026-11-19 — Read-only reconciliation of user-reported nine-CNY Qwen consumption on the prior day.
+
+Evidence: ../acceptance/COST_RECONCILIATION_2026-11-18.md. Nov18 development was session/cache isolation with synthetic/no-network tests; one real portfolio Run is recorded at an engineering estimate0.0010108CNY. Another admission entry lacks billing evidence; direct resume embeddings bypass unified accounting. None of this reconciles nine CNY. User confirmed Bailian/DashScope API billing; model/amount statement and date interval remain requested; no model calls or speculative replay.
+
+The preparation UX checkpoint is locally complete and remains undeployed. Its prior active-task record is archived as preparation-acceptance-2026-11-19.md. Whole product NOT_ACCEPTED. Preserve original services/data/secrets and do not begin a new implementation phase merely to answer this billing question.

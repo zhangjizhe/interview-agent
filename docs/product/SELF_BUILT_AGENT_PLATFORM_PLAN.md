@@ -39,8 +39,8 @@
 | --- | --- | --- | --- |
 | Interview | 岗位/简历/SSE/正式证据/报告/训练与复测合同 | 完整真实模型黄金链、已验证学习提升 | 全链逐状态验收、可靠恢复、同技能可比复测 |
 | 运行时 | LangGraph；single-agent-v1与finite-workflow-v1；版本/预算/Trace | 任意自主工具Agent、并行循环平台 | RuntimeAdapter能力注册，受控工具执行与可取消任务 |
-| 配置绑定 | 工具/知识/记忆字段有合同校验 | 已接通这些绑定：当前非空绑定被拒绝 | 首个只读知识工具走ToolRunner，逐类开放能力 |
-| 工具治理 | ToolRunner、审批、预算、Guard；Registry即时禁用检查 | 所有历史执行路径均进入ToolRunner | 从一个真实工具贯穿治理入口，然后逐工具迁移 |
+| 配置绑定 | 工具/知识/记忆字段有合同校验。2026-12-03 起，资料集合的单次 `knowledge.read` 走 ToolRunner | 不能宣称绑定都已接通，也不能宣称 B2 已关闭。任意工具绑定和记忆绑定仍拒绝 | 逐类开放其余工具，再考虑记忆绑定 |
+| 工具治理 | ToolRunner、审批、预算、Guard。`knowledge.read` 在调用时检查进程内禁用 | 所有历史执行路径均进入 ToolRunner。该禁用不是多实例开关，MCP 直调仍在 | 从一个真实工具贯穿治理入口，然后逐工具迁移 |
 | 版本接入 | Application/Run与legacy-sse-bridge；已发布policy可注入 | 全会话已固定版本、Lab故障不影响策略完整性 | 每回合记录和policy同源固定；再升级会话快照与必需策略加载 |
 | Agent评测 | 冻结集、审查、重复评测、费用约束、发布CAS | 已校准语义评分、全自动可靠改进 | EvaluatorAdapter、人工标注、Judge校准、盲测/保留集 |
 | 队列/恢复 | PostgreSQL持久任务、租约、取消边界 | 独立Worker/沙箱/崩溃精确结算 | 达到必要规模后分离执行进程；未知费用人工对账 |
@@ -52,10 +52,10 @@
 
 | 现状结论 | 实际文件/符号 |
 | --- | --- |
-| 配置型运行只支持single/finite且拒绝非空工具/知识/记忆绑定 | `apps/api/src/modules/agent-lab/configured-runtime.contract.ts` 的运行合同校验 |
+| 配置型运行只支持 single/finite。非空工具绑定和记忆绑定仍拒绝；资料集合绑定可以做一次只读 | `apps/api/src/modules/agent-lab/configured-runtime.contract.ts` 的运行合同校验；`knowledge-read.tool.ts` |
 | Runtime按字符串选择实现，尚未完成通用替换 | `apps/api/src/modules/agent-lab/agent-runtime.service.ts` 的 `runAgent` / `prepareConfiguredRun` |
 | 规则评分而非已校准语义评分 | 同模块 `evaluation.service.ts` 的 `evaluateRule`，KEYWORD/JSON_SCHEMA/延迟分支 |
-| 历史工具真实执行入口并未全部经过ToolRunner | `apps/api/src/agents/multi-agent/nodes/executor.ts` 调用 `McpRegistry.get(...).execute(...)`；`tool-runner.service.ts` 为另一独立入口 |
+| 历史工具真实执行入口并未全部经过ToolRunner | `apps/api/src/agents/multi-agent/nodes/executor.ts` 仍调用 `McpRegistry.get(...).execute(...)`。2026-12-03 只有配置运行的 `knowledge.read` 进入 `tool-runner.service.ts` |
 | Interview仍用可选桥，失败后继续旧流程 | `application.service.ts` 的legacy-sse-bridge配置；`interview-flow.controller.ts` 的startTurn及catch分支 |
 | 回合版本同源与确认回执为本轮新增 | `interview-lab-bridge.service.ts/startTurn`；`apps/web/src/pages/InterviewPage.tsx/confirmResumeStart`；对应测试及本轮验收记录 |
 
@@ -233,3 +233,7 @@ flowchart TD
 本轮提供官方对标、完整功能/流程、可替换架构合同与增量验收路线，同时修复已经复现的MCP执行边界、简历确认及回合版本一致性。后两项以对应提交与测试结果为准，文档计划本身不等于代码或平台接入。
 
 下一完整开发主题：B1 RuntimeAdapter注册与兼容合同。B1通过后进入B2第一个受治理只读知识工具，随后补Interview会话级版本快照。Judge与训练效果不能靠关键词分数代验；在人工校准和预算核对完成前只实现离线合同测试。
+
+2026-12-02 从已合入的 `2f0cea5` 补了回合级运行信封、结构化事件和 Interview ApplicationAdapter。B1a/B1b 已在基线上。完整 B1 仍未关闭：能力仍只有 message，没有会话级持久快照，Run 状态也没有独立的超时或结果未知枚举。该片当时不是 B1 通过。
+
+2026-12-03 在 PR #89 合入后的 `9864566` 上开始 B2 的第一个工具：配置运行的 `knowledge.read` 走 ToolRunner，带预算、审批和来源回执。记忆绑定还没做。历史 MCP 入口还没迁。这不是 B2 通过，也不是完整 B1，更不是产品交付。

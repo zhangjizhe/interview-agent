@@ -1,4 +1,4 @@
-import { QuotaService } from './quota.service';
+import { isStartIdempotencyConflict, QuotaService } from './quota.service';
 import { tenantContext } from '../../organizations/tenant-context';
 
 describe('组织月度配额', () => {
@@ -9,6 +9,32 @@ describe('组织月度配额', () => {
     const prisma: any = { $transaction: (fn: any) => fn(tx) };
     return { service: new QuotaService(prisma, { get: () => undefined } as any), tx, ledger };
   }
+  it('个人练习额度用尽时不创建面试，响应带剩余额度和重置时间', async () => {
+    const ledger = {
+      aggregate: jest.fn(async ({ where }: { where: { userId?: string } }) => ({ _sum: { units: where.userId ? 1 : 0 } })),
+      create: jest.fn(),
+    };
+    const interview = { create: jest.fn() };
+    const tx = { organization: { update: jest.fn().mockResolvedValue({ plan: { monthlyLlmCalls: 10, monthlyInterviews: 3, maxOutputTokens: 2048, maxInputBytes: 64000 } }) }, usageLedger: ledger, interview };
+    const service = new QuotaService({ $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx) } as any, { get: () => '1' } as any);
+    await expect(scope(() => service.createInterview({ userId: 'user-a', position: 'fixture' }))).rejects.toMatchObject({
+      status: 429,
+      response: expect.objectContaining({ code: 'QUOTA_EXCEEDED', remaining: 0, unit: 'interview_start', resetTimezone: 'Asia/Shanghai' }),
+    });
+    expect(interview.create).not.toHaveBeenCalled();
+    expect(ledger.create).not.toHaveBeenCalled();
+  });
+  it('组织练习额度用尽时同样在创建前拒绝', async () => {
+    const ledger = { aggregate: jest.fn(async () => ({ _sum: { units: 3 } })), create: jest.fn() };
+    const interview = { create: jest.fn() };
+    const tx = { organization: { update: jest.fn().mockResolvedValue({ plan: { monthlyLlmCalls: 10, monthlyInterviews: 3, maxOutputTokens: 2048, maxInputBytes: 64000 } }) }, usageLedger: ledger, interview };
+    const service = new QuotaService({ $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx) } as any, { get: () => undefined } as any);
+    await expect(scope(() => service.createInterview({ userId: 'user-a', position: 'fixture' }))).rejects.toMatchObject({
+      status: 429,
+      response: expect.objectContaining({ remaining: 0, resetsAt: expect.any(String), unit: 'interview_start' }),
+    });
+    expect(interview.create).not.toHaveBeenCalled();
+  });
   it('超限返回明确 429，且不产生新账本', async () => {
     const { service, ledger } = setup(10);
     await expect(scope(() => service.reserveLlm({ messages: [] }))).rejects.toMatchObject({ status: 429, response: { code: 'QUOTA_EXCEEDED' } });
@@ -39,6 +65,13 @@ describe('组织月度配额', () => {
     const { service, ledger } = setup();
     await expect(scope(() => service.reserveLlm({ messages: [{ role: 'user', content: 'x'.repeat(64001) }] }))).rejects.toMatchObject({ status: 400 });
     expect(ledger.create).not.toHaveBeenCalled();
+  });
+  it('创建回执冲突原样抛出，不记成额度服务故障', async () => {
+    const conflict = { code: 'P2002', meta: { target: ['startIdempotencyKey'] } };
+    const service = new QuotaService({ $transaction: async () => { throw conflict; } } as any, { get: () => undefined } as any);
+    await expect(scope(() => service.createInterview({ userId: 'user-a', position: 'fixture' }))).rejects.toBe(conflict);
+    expect(isStartIdempotencyConflict(conflict)).toBe(true);
+    expect(isStartIdempotencyConflict({ code: 'P2002', meta: { target: ['interviewId', 'type'] } })).toBe(false);
   });
   it('数据库失败不降级放行', async () => {
     const service = new QuotaService({ $transaction: async () => { throw new Error('unavailable'); } } as any, {} as any);

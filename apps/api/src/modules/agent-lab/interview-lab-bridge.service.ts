@@ -1,55 +1,62 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { ApplicationService } from './application.service';
 import { AgentRuntimeService } from './agent-runtime.service';
 import { PrismaService } from '../../infra/prisma/prisma.service';
+import { ApplicationAdapterRegistry, INTERVIEW_TURN_ADAPTER_ID, requestedApplicationAdapterId } from './application-adapter';
+import { classifyRuntimeFailure } from './runtime-event';
 
 @Injectable()
 export class InterviewLabBridgeService {
   private readonly logger = new Logger(InterviewLabBridgeService.name);
+  private readonly applicationAdapters: ApplicationAdapterRegistry;
 
   constructor(
     private readonly applications: ApplicationService,
     private readonly runtime: AgentRuntimeService,
     private readonly prisma: PrismaService,
-  ) {}
+    @Optional() applicationAdapters?: ApplicationAdapterRegistry,
+  ) {
+    this.applicationAdapters = applicationAdapters ?? new ApplicationAdapterRegistry();
+  }
 
   async startTurn(userId: string, interview: { id: string; position: string; level: string }, message: string) {
     const application = await this.applications.bootstrapInterviewApplication(userId);
+    const requestedAdapterId = requestedApplicationAdapterId(application.config);
+    const adapter = this.applicationAdapters.resolve(requestedAdapterId);
     const currentVersion = application.agent.currentVersion;
-    if (!currentVersion || currentVersion.status !== 'PUBLISHED') {
-      throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
-    }
-    // Capture primitives before the next await: concurrent publication must not
-    // change which policy is attributed to this turn's external Run.
-    const rawProvider = (currentVersion.modelConfig as { provider?: unknown } | null)?.provider;
+    const rawProvider = (currentVersion?.modelConfig as { provider?: unknown } | null)?.provider;
     const preferredProvider: 'deepseek' | 'qwen' | undefined =
       rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
-    const snapshot = {
+    // Copy the published primitives before the next await. A later publication
+    // must not change the policy attributed to this turn.
+    const publishedSnapshot = currentVersion && currentVersion.status === 'PUBLISHED' ? {
       id: currentVersion.id,
       version: currentVersion.version,
-      approvedPolicy: currentVersion.systemPrompt.slice(0, 12_000),
-      preferredProvider,
-    };
-    const run = await this.runtime.startExternalRun(userId, application.agentId, {
-      agentVersionId: snapshot.id,
-      application: 'interview',
-      externalRunId: interview.id,
-      input: {
-        message,
-        position: interview.position,
-        level: interview.level,
-        sessionId: interview.id,
-      },
+      status: 'PUBLISHED' as const,
+      systemPrompt: currentVersion.systemPrompt,
+    } : null;
+    const command = adapter.planTurn({
+      applicationId: application.id,
+      agentId: application.agentId,
+      interview,
+      message,
+      publishedSnapshot,
+    });
+    if (command.type === 'reject') throw new ConflictException(command.reason);
+    const run = await this.runtime.startExternalRun(userId, command.agentId, command.request, {
+      applicationId: command.association.applicationId,
+      adapterId: adapter.manifest.id,
+      requestedAdapterId,
     });
     try {
-      if (run.agentVersionId !== snapshot.id) {
+      if (run.agentVersionId !== command.agentVersion.id) {
         throw new ConflictException('Interview Lab Run 版本与已发布策略快照不一致');
       }
       await this.prisma.applicationRun.create({
         data: {
-          applicationId: application.id,
+          applicationId: command.association.applicationId,
           runId: run.id,
-          externalSessionId: interview.id,
+          externalSessionId: command.association.externalSessionId,
         },
       });
     } catch (error) {
@@ -60,20 +67,26 @@ export class InterviewLabBridgeService {
     }
     return {
       ...run,
-      approvedPolicy: snapshot.approvedPolicy,
-      preferredProvider: snapshot.preferredProvider,
-      agentVersion: { id: snapshot.id, version: snapshot.version },
+      approvedPolicy: command.approvedPolicy,
+      preferredProvider,
+      agentVersion: command.agentVersion,
     };
   }
 
   async completeTurn(runId: string, response: string) {
-    return this.runtime.completeExternalRun(runId, { response });
+    const command = this.applicationAdapters.resolve(INTERVIEW_TURN_ADAPTER_ID).planCompletion(runId, response);
+    if (command.type === 'reject') throw new BadRequestException(command.reason);
+    return this.runtime.completeExternalRun(command.runId, { response: command.response }, { adapterId: INTERVIEW_TURN_ADAPTER_ID });
   }
 
   async failTurn(runId: string, error: unknown) {
     const message = error instanceof Error ? error.message : 'Interview 执行失败';
+    const classified = classifyRuntimeFailure(error);
+    const kind = classified.kind === 'run.deadline_exceeded' || classified.kind === 'provider.result_unknown' ? classified.kind : 'run.failed';
+    const errorClass = classified.errorClass === 'deadline' || classified.errorClass === 'provider_unknown' || classified.errorClass === 'contract'
+      ? classified.errorClass : 'execution';
     try {
-      await this.runtime.failExternalRun(runId, message);
+      await this.runtime.failExternalRun(runId, message, { adapterId: INTERVIEW_TURN_ADAPTER_ID, kind, errorClass });
     } catch (bridgeError: any) {
       this.logger.warn(`Interview Lab Run ${runId} 写入失败: ${bridgeError?.message || 'unknown error'}`);
     }

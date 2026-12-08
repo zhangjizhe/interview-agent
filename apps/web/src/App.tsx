@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell } from './components/AppShell';
 import { HomePage } from './pages/HomePage';
+import { UsagePage } from './pages/UsagePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { PreparationLayout } from './components/PreparationLayout';
 import { JobsPage } from './pages/JobsPage';
@@ -42,8 +43,8 @@ const TrainingPage = lazy(() =>
 
 function PageSpinner() {
   return (
-    <div className="flex items-center justify-center h-[60vh]">
-      <div className="w-8 h-8 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+    <div className="page-spinner" aria-hidden="true">
+      <div className="page-spinner-ring" />
     </div>
   );
 }
@@ -221,6 +222,7 @@ export default function App() {
               <Route path="/practice" element={<HomePage view="practice" />} />
               <Route path="/interviews" element={<HomePage view="interviews" />} />
               <Route path="/training" element={<TrainingPage />} />
+              <Route path="/usage" element={<UsagePage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/prepare" element={<PreparationLayout />}>
                 <Route index element={<Navigate to="resumes" replace />} />

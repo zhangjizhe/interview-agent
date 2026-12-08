@@ -21,6 +21,7 @@ import { EvaluationJobsService } from './evaluation-jobs.service';
 import { TraceEventService } from './trace-event.service';
 import { ToolApprovalService } from './tool-approval.service';
 import { ToolRunner } from './tool-runner.service';
+import { KnowledgeReadGate, KnowledgeReadTool } from './knowledge-read.tool';
 import { TraceBundleService } from './trace-bundle.service';
 import { PluginRegistryService } from './plugin-registry.service';
 import { SubRunService } from './sub-run.service';
@@ -28,6 +29,7 @@ import { RunBudgetService } from './run-budget.service';
 import { ApplicationController } from './application.controller';
 import { ApplicationService } from './application.service';
 import { InterviewLabBridgeService } from './interview-lab-bridge.service';
+import { ApplicationAdapterRegistry } from './application-adapter';
 import { InferenceModule } from '../inference/inference.module';
 import { ControlledEvolutionController } from './controlled-evolution.controller';
 import { ControlledEvolutionService } from './controlled-evolution.service';
@@ -54,11 +56,14 @@ import { CommercialOpsController } from './commercial-ops.controller';
     TraceEventService,
     ToolApprovalService,
     ToolRunner,
+    KnowledgeReadGate,
+    KnowledgeReadTool,
     TraceBundleService,
     PluginRegistryService,
     SubRunService,
     RunBudgetService,
     ApplicationService,
+    ApplicationAdapterRegistry,
     InterviewLabBridgeService,
     ControlledEvolutionService,
     AgentTeamRuntimeService,

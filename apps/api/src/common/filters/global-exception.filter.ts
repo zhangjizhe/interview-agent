@@ -4,6 +4,18 @@ import { redactTelemetry } from '../../infra/langfuse/redact';
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
 
+function quotaPublicFields(response: unknown): Record<string, unknown> {
+  if (!response || typeof response !== 'object') return {};
+  const source = response as Record<string, unknown>;
+  const extra: Record<string, unknown> = {};
+  if (typeof source.remaining === 'number') extra.remaining = source.remaining;
+  if (typeof source.resetsAt === 'string') extra.resetsAt = source.resetsAt;
+  if (source.resetTimezone === 'Asia/Shanghai') extra.resetTimezone = source.resetTimezone;
+  if (typeof source.resetTimeLabel === 'string') extra.resetTimeLabel = source.resetTimeLabel;
+  if (source.unit === 'interview_start' || source.unit === 'llm_call') extra.unit = source.unit;
+  return extra;
+}
+
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
@@ -51,6 +63,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
           message,
           error: message,
           ...(code ? { code } : {}),
+          ...quotaPublicFields(exception instanceof HttpException ? exception.getResponse() : undefined),
           path: requestPath,
         })}\n\n`);
       } catch (writeErr) {
@@ -61,6 +74,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     }
 
     // 普通 HTTP 响应：保持原行为
+    const quotaFields = quotaPublicFields(exception instanceof HttpException ? exception.getResponse() : undefined);
     if (!headersSent) {
       response.status(status).json({
         statusCode: status,
@@ -68,6 +82,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         timestamp: new Date().toISOString(),
         path: requestPath,
         message,
+        ...quotaFields,
       });
     } else {
       // headers 已发但不是 SSE — 尽力写一些错误信息后 end

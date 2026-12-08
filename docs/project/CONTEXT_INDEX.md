@@ -1,6 +1,6 @@
 # 上下文索引
 
-最后更新：2026-10-08
+最后更新：2026-12-03（B2 首个只读知识工具，B2 未关闭）
 
 读取四个核心上下文文件后使用本文件。仅加载当前任务所需的最小资料；不要默认读取 Archive。
 
@@ -25,7 +25,11 @@
 | 用户报告千问9元/费用对账 | `docs/acceptance/COST_RECONCILIATION_2026-11-18.md` | UsageLedger/Run/Trace/SessionCost、ResumeRAG直接embedding；区分准入/估算/账单，未知不记零 |
 | 商业产品/设计放行、会话隔离 | `docs/acceptance/COMMERCIAL_PRODUCT_DESIGN_GATE.md`、`docs/acceptance/SESSION_CACHE_ISOLATION.md` | AuthGate/AuthenticatedWorkspace/auth、真实业务闭环、逐状态视觉和设备证据；整体NOT_ACCEPTED，候选测试不是交付 |
 | 全产品重新验收 | `docs/acceptance/PRODUCT_REACCEPTANCE_PLAN.md`、`docs/acceptance/UI_INVENTORY.json` | 按功能矩阵仅加载相关产品规格、当前可达页面/API及测试；双证据，不复用旧通过结论 |
+| 候选人黄金链双证据 | `docs/acceptance/CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md` | `verify-built-api.sh` 的 golden scope、`verify-golden-interview.mjs`、`golden-interview-loop.mjs`；合成通过不能代替真实模型 |
+| 信任与发布门 | `docs/acceptance/TRUST_RELEASE_GATE_2026-12-02.md` | `verify-session-isolation.mjs`、练习开始回执、`verify-built-api.sh` 恢复段、`deploy/edge/nginx-https.example.conf`；隔离通过不是发布门通过 |
 | 最新完整规划/可替换架构 | `docs/product/SELF_BUILT_AGENT_PLATFORM_PLAN.md`、`docs/architecture/REPLACEABLE_AGENT_CONTRACTS.md`、`docs/product/FEATURE_MATRIX.md` | B0-B6退出门；先核当前源码/验收台账，再做单主题迁移 |
+| B1 回合信封与应用适配器 | `docs/acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md` | `runtime-envelope.ts`、`runtime-event.ts`、`application-adapter.ts`、`agent-runtime.service.ts`、`interview-lab-bridge.service.ts`；B1a/B1b 证据不重做，本片不是完整 B1 |
+| B2 只读知识工具 | `docs/acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md` | `knowledge-read.tool.ts`、`configured-runtime.service.ts`、`tool-runner.service.ts`；只迁移 `knowledge.read`，记忆绑定和 MCP 直调仍是缺口 |
 | 产品、IA、UX | `docs/product/PRODUCT_VISION.md`、`docs/product/USER_JOURNEY.md`、`docs/product/INFORMATION_ARCHITECTURE.md`、`docs/product/SCREEN_SPEC.md`、`docs/product/P0_IMPLEMENTATION_PLAN.md` | `apps/web/src/App.tsx`、受影响页面/组件、Shared Type、匹配的 API Controller |
 | 当前架构 | `docs/project/ARCHITECTURE_MAP.md`、`docs/architecture.md`、`docs/architecture-decisions.md` | `apps/api/src/app.module.ts`、相关 Module 与 Service |
 | Interview体验审查/功能盘点 | `docs/project/INTERVIEW_UX_PRODUCT_AUDIT.md` | HomePage practice/records、ReportPage、TrainingPage，按真实/合成/未验区分 |
@@ -40,7 +44,7 @@
 | 鉴权/安全 | `README.md`、验收报告 | `apps/api/src/modules/auth/`、Ownership Utility、受影响 Controller Test |
 | 数据模型/Migration | `docs/project/CURRENT_STATE.md` | `apps/api/prisma/schema.prisma`、Migration、Prisma Consumer |
 | Evaluation/Benchmark | `docs/harness/HARNESS.md`、`docs/harness/DATASET.md`、`docs/harness/EVALUATOR.md`、`docs/harness/RELEASE_GATE.md` | `apps/api/src/evals/`、测试、Benchmark Script、Cost Tracker |
-| 运维/部署 | `docs/runbook.md`、验收报告 | `docker-compose.yml`、Dockerfile、nginx、根目录脚本 |
+| 运维/部署 | `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`docs/runbook.md` | `docker-compose.yml`、`.env.example`、Dockerfile、nginx、根目录脚本 |
 | 任务历史/交接 | `docs/project/TASKS.md`、`docs/project/THREAD_HANDOFF.md` | 仅在具体历史问题需要时读取 `docs/project/archive/` |
 
 ## 更新路由

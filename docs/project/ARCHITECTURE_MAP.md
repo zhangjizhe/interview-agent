@@ -80,13 +80,17 @@ AgentLab扩展ConfiguredRuntimeService与ConfiguredRunJobsService；AgentVersion
 
 ## 2026-10-19 自建可替换架构路线
 
-目标端口与兼容迁移见[REPLACEABLE_AGENT_CONTRACTS](../architecture/REPLACEABLE_AGENT_CONTRACTS.md)。该路线初始审计时AgentRuntimeService直接依赖MultiAgentService并按适配器字符串分支；后续B1a已用Registry接入实际runAgent，见下文；ToolRunner未贯穿所有旧工具路径，配置Agent拒绝非空tool/knowledge/memory绑定。规则评测与发布治理存在，语义Judge/人工校准未交付。不能称为已完成可替换通用Agent平台。
+目标端口与兼容迁移见[REPLACEABLE_AGENT_CONTRACTS](../architecture/REPLACEABLE_AGENT_CONTRACTS.md)。该路线初始审计时AgentRuntimeService直接依赖MultiAgentService并按适配器字符串分支；后续B1a已用Registry接入实际runAgent，见下文。2026-12-03 起，配置运行里绑定了资料集合的 `knowledge.read` 走 ToolRunner；非空工具绑定和记忆绑定仍拒绝，`executor.ts` 仍可直接调 MCP。规则评测与发布治理存在，语义Judge/人工校准未交付。不能称为已完成可替换通用Agent平台。
 
 本轮Bridge回合固定一个PUBLISHED快照，并将id传入startExternalRun/核验返回Run，避免并发发布造成记录与policy错配；关联失败尽力终结Run。Interview控制器仍允许Bridge失败后继续原流程，这不是强制已发布策略合同；会话快照与策略/遥测拆分为B3。前端简历确认只有真实成功回执才解锁，并隔离页面/请求生命周期。无新增表、API形状、模型或付费调用。
 
 B1a已由PR46精确CI验收并合并：agent-lab/runtime-adapter.registry.ts + builtin-runtime.adapters.ts经Nest factory接入AgentRuntimeService.runAgent，既有legacy/single/finite包装；Run/权限/CAS/Trace/费用仍领域服务拥有，非动态插件/完整统一事件。见RUNTIME_ADAPTER_REGISTRY_EVIDENCE.md。
 
 B1b增量（本地限定实链验收通过）：runAgent完成前经runtime-result.contract校验显式output/旧response对象；无效输出走既有失败状态/CAS/Trace，保留格式有效的适配器报告用量与估算，未知不补零。无API/schema/权限变更，非语义质量/完整信封/统一事件或真实账单。详见RUNTIME_RESULT_BOUNDARY_EVIDENCE.md；首新镜像API91/浏览器/严格恢复通过，精确CI待核。
+
+2026-12-02 B1 剩余增量（PR #89 已合入）：`runtime-envelope.ts` 由服务端身份生成回合级冻结信封；`runtime-event.ts` 把结束、取消、时限和 Provider 结果未知写进原有 Trace。`application-adapter.ts` 只规划 Interview 回合命令，`InterviewLabBridgeService` 仍拥有关联与完成回写。`legacy-sse-bridge` 与 `interview-turn` 同一实现，未知应用适配器拒绝。无新表。能力仍只有 message，会话快照仍未做，完整 B1 未关闭。见 RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
+
+2026-12-03 B2 增量（未合并）：`knowledge-read.tool.ts` 的 `knowledge.read` 由 `ConfiguredRuntimeService.execute` 调用，经 ToolRunner 做预算、禁用、审批和来源回执。只此一个工具。见 KNOWLEDGE_READ_TOOL_EVIDENCE.md。
 
 B0策略准入增量（本地限定实链通过）：InterviewFlowController将startTurn的已发布策略/必需应用关联纳入模型前准入失败处理；不是可选观测失败。SSE错误与消息清理复用旧合同，complete/fail可选回写暂不变；无schema/公开API/权限变更。候选页面订阅错误显示并按会话切换清理，完整策略/遥测拆分及旧在途全局stream归属仍待。见INTERVIEW_POLICY_ADMISSION_EVIDENCE.md，未完成精确CI/发布。
 

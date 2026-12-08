@@ -1,7 +1,10 @@
-import { normalizeRuntimeOutput, RuntimeOutputContractError, runtimeFailureEvidence } from './runtime-result.contract';
+import { normalizeRuntimeOutput, runtimeFailureEvidence } from './runtime-result.contract';
+import { createRuntimeEnvelope, resolveRuntimePurpose, runtimeEnvelopeSummary, type RuntimeEnvelope, type RuntimePurpose } from './runtime-envelope';
+import { classifyRuntimeFailure, runtimeStructuredEvent, usageEvidenceStatus } from './runtime-event';
 import { RuntimeAdapterRegistry } from './runtime-adapter.registry';
 import { createBuiltinRuntimeAdapters } from './builtin-runtime.adapters';
 import { assertSchema } from './configured-runtime.contract';
+import { configuredToolCallBudget } from './knowledge-read.tool';
 import type { ConfiguredRuntimeService } from './configured-runtime.service';
 import { RuntimeCancelledError } from './configured-runtime.contract';
 import {
@@ -51,7 +54,7 @@ export class AgentRuntimeService {
     userId: string,
     agentId: string,
     dto: RunAgentDto,
-    options: { allowDraftVersion?: boolean; bypassSemanticCache?: boolean; queuedRun?: any } = {},
+    options: { allowDraftVersion?: boolean; bypassSemanticCache?: boolean; queuedRun?: any; purpose?: RuntimePurpose } = {},
   ) {
     const workspace = await this.getOrCreateDefaultWorkspace(userId);
     const agent = await this.prisma.agent.findFirst({
@@ -75,14 +78,32 @@ export class AgentRuntimeService {
       throw new BadRequestException('input.message 不能超过 10000 个字符');
     }
 
+    const purpose = resolveRuntimePurpose({ explicit: options.purpose, allowDraftVersion: options.allowDraftVersion === true });
+    if (purpose === 'RECORDED_IMPORT') throw new ConflictException('录制导入不能作为真实运行证据，也不会启动适配器');
     const runtimeConfig = (version.runtimeConfig || {}) as Record<string, unknown>;
     const adapter = this.adapters.resolve(runtimeConfig.adapter);
     const isConfigured = adapter.manifest.mode === 'configured';
     if (isConfigured && !options.queuedRun && !options.allowDraftVersion) {
       throw new ConflictException('配置运行必须通过带 requestKey 的 runs 队列入口启动');
     }
+    const envelopeSource = {
+      organizationId: workspace.organizationId,
+      workspaceId: workspace.id,
+      userId,
+      applicationKey: typeof dto.application === 'string' ? dto.application : null,
+      applicationId: null as string | null,
+      sessionId: typeof dto.externalRunId === 'string' ? dto.externalRunId : null,
+      parentRunId: typeof options.queuedRun?.parentRunId === 'string' ? options.queuedRun.parentRunId : null,
+      requestKey: typeof options.queuedRun?.requestKey === 'string' ? options.queuedRun.requestKey : null,
+      purpose,
+      version,
+      input: dto.input,
+      capabilities: ['message'] as const,
+      declaredCapabilities: adapter.manifest.capabilities,
+    };
     const adapterContext = { userId, workspaceId: workspace.id, version, input: dto.input, allowDraft: options.allowDraftVersion === true,
-      bypassSemanticCache: options.bypassSemanticCache === true, externalRunId: dto.externalRunId };
+      bypassSemanticCache: options.bypassSemanticCache === true, externalRunId: dto.externalRunId,
+      envelope: createRuntimeEnvelope({ ...envelopeSource, runId: null, startedAt: null }) };
     const prepared = await adapter.prepare(adapterContext);
 
     const startedAt = new Date();
@@ -96,8 +117,11 @@ export class AgentRuntimeService {
         input: dto.input as any,
         status: 'RUNNING',
         startedAt,
+        ...(isConfigured ? { budget: { maxToolCalls: configuredToolCallBudget(version), maxModelCalls: Array.isArray(runtimeConfig.nodes) ? runtimeConfig.nodes.length || 1 : 1 } } : {}),
       },
     });
+    const envelope = createRuntimeEnvelope({ ...envelopeSource, runId: run.id, startedAt });
+    const adapterId = typeof runtimeConfig.adapter === 'string' ? runtimeConfig.adapter : adapter.manifest.id;
     await this.writeTrace(run.id, {
       type: 'turn.start',
       name: 'Agent Run Started',
@@ -106,6 +130,8 @@ export class AgentRuntimeService {
       payload: {
         application: dto.application ?? null,
         adapter: runtimeConfig.adapter,
+        runtimeEvent: this.structuredEvent(envelope, adapterId, { kind: 'run.started', status: 'RUNNING', errorClass: 'none', usageEvidenceStatus: 'unknown', finalOutputPresent: false }),
+        runtimeEnvelope: runtimeEnvelopeSummary(envelope),
       },
       metadata: {
         application: dto.application ?? null,
@@ -117,7 +143,7 @@ export class AgentRuntimeService {
 
     let executionResult: unknown;
     try {
-      const graphResult: any = executionResult = await adapter.execute({ ...adapterContext, run, prepared });
+      const graphResult: any = executionResult = await adapter.execute({ ...adapterContext, run, prepared, envelope });
       const completedAt = new Date();
       const latencyMs = completedAt.getTime() - startedAt.getTime();
       const output = normalizeRuntimeOutput(graphResult);
@@ -143,7 +169,14 @@ export class AgentRuntimeService {
         name: 'Agent Run Completed',
         step: 'runtime',
         output,
-        payload: { status: 'COMPLETED', output },
+        payload: {
+          status: 'COMPLETED',
+          output,
+          runtimeEvent: this.structuredEvent(envelope, adapterId, {
+            kind: 'run.completed', status: 'COMPLETED', errorClass: 'none',
+            usageEvidenceStatus: usageEvidenceStatus(graphResult), finalOutputPresent: true,
+          }),
+        },
         latencyMs,
         tokenUsage: graphResult.tokenUsage,
         estimatedCost: graphResult.estimatedCostCny,
@@ -154,28 +187,36 @@ export class AgentRuntimeService {
       });
       return completed;
     } catch (error: any) {
-      const failureEvidence = error instanceof RuntimeOutputContractError ? runtimeFailureEvidence(executionResult) : {};
+      const classified = classifyRuntimeFailure(error);
+      const reported = classified.errorClass === 'contract' ? executionResult : classified.reportedResult;
+      const failureEvidence = classified.errorClass === 'contract' || classified.errorClass === 'deadline' || classified.errorClass === 'provider_unknown'
+        ? runtimeFailureEvidence(reported) : {};
       const completedAt = new Date();
       const latencyMs = completedAt.getTime() - startedAt.getTime();
       const message = error?.message || '运行时执行失败';
+      const failure = {
+        ...failureEvidence,
+        status: classified.status,
+        error: message,
+        latencyMs,
+        completedAt,
+      };
       await (options.queuedRun ? this.prisma.run.updateMany({
         where: { id: run.id, status: 'RUNNING', ...(options.queuedRun ? { leaseOwner: run.leaseOwner } : {}) },
-        data: {
-          ...failureEvidence,
-          status: error instanceof RuntimeCancelledError ? 'CANCELLED' : 'FAILED',
-          error: message,
-          latencyMs,
-          completedAt,
-        },
-      }) : this.prisma.run.update({ where: { id: run.id }, data: {
-        ...failureEvidence,
-        status: error instanceof RuntimeCancelledError ? 'CANCELLED' : 'FAILED', error: message, latencyMs, completedAt,
-      } }));
+        data: failure,
+      }) : this.prisma.run.update({ where: { id: run.id }, data: failure }));
       await this.writeTrace(run.id, {
-        type: error instanceof RuntimeCancelledError ? 'run.cancelled' : 'run.failed',
-        name: error instanceof RuntimeCancelledError ? 'Agent Run Cancelled' : 'Agent Run Failed',
+        type: classified.status === 'CANCELLED' ? 'run.cancelled' : 'run.failed',
+        name: classified.status === 'CANCELLED' ? 'Agent Run Cancelled' : 'Agent Run Failed',
         step: 'runtime',
-        payload: { status: error instanceof RuntimeCancelledError ? 'CANCELLED' : 'FAILED', error: message },
+        payload: {
+          status: classified.status,
+          error: message,
+          runtimeEvent: this.structuredEvent(envelope, adapterId, {
+            kind: classified.kind, status: classified.status, errorClass: classified.errorClass,
+            usageEvidenceStatus: usageEvidenceStatus(reported), finalOutputPresent: false,
+          }),
+        },
         latencyMs,
         error: message,
         tokenUsage: failureEvidence.tokenUsage,
@@ -192,7 +233,12 @@ export class AgentRuntimeService {
    * 为已有 Application 流程建立 Lab Run，但不接管该流程的执行。
    * Interview SSE 仍由既有服务负责，完成后通过 completeExternalRun 回写统一 Run/Trace。
    */
-  async startExternalRun(userId: string, agentId: string, dto: RunAgentDto) {
+  async startExternalRun(
+    userId: string,
+    agentId: string,
+    dto: RunAgentDto,
+    context?: { applicationId?: string | null; adapterId?: string; requestedAdapterId?: string | null },
+  ) {
     const workspace = await this.getOrCreateDefaultWorkspace(userId);
     const agent = await this.prisma.agent.findFirst({
       where: { id: agentId, workspaceId: workspace.id },
@@ -237,6 +283,24 @@ export class AgentRuntimeService {
       }
       throw error;
     }
+    const envelope = createRuntimeEnvelope({
+      organizationId: workspace.organizationId,
+      workspaceId: workspace.id,
+      userId,
+      applicationKey: typeof dto.application === 'string' ? dto.application : null,
+      applicationId: context?.applicationId ?? null,
+      sessionId: typeof dto.externalRunId === 'string' ? dto.externalRunId : null,
+      runId: run.id,
+      parentRunId: null,
+      requestKey: null,
+      purpose: 'PRODUCTION',
+      version,
+      input: dto.input,
+      capabilities: ['message'],
+      declaredCapabilities: ['message'],
+      startedAt,
+    });
+    const adapterId = context?.adapterId || (typeof runtimeConfig.adapter === 'string' ? runtimeConfig.adapter : 'external');
     await this.writeTrace(run.id, {
       type: 'turn.start',
       name: 'Application Run Started',
@@ -244,16 +308,21 @@ export class AgentRuntimeService {
       input: dto.input,
       payload: {
         application: dto.application ?? null,
-        adapter: runtimeConfig.adapter ?? 'external',
+        adapter: adapterId,
+        runtimeEvent: this.structuredEvent(envelope, adapterId, {
+          kind: 'run.started', status: 'RUNNING', errorClass: 'none', usageEvidenceStatus: 'unknown', finalOutputPresent: false,
+          requestedAdapterId: context?.requestedAdapterId ?? null,
+        }),
+        runtimeEnvelope: runtimeEnvelopeSummary(envelope),
       },
     });
     return run;
   }
 
-  async completeExternalRun(runId: string, output: Record<string, unknown>) {
+  async completeExternalRun(runId: string, output: Record<string, unknown>, context?: { adapterId?: string; requestedAdapterId?: string | null }) {
     const run = await this.prisma.run.findUnique({
       where: { id: runId },
-      select: { id: true, startedAt: true },
+      select: { id: true, startedAt: true, agentVersionId: true },
     });
     if (!run) throw new NotFoundException('Run 不存在');
     const completedAt = new Date();
@@ -279,17 +348,36 @@ export class AgentRuntimeService {
       name: 'Application Run Completed',
       step: 'application-bridge',
       output,
-      payload: { status: 'COMPLETED', output },
+      payload: {
+        status: 'COMPLETED',
+        output,
+        runtimeEvent: runtimeStructuredEvent({
+          kind: 'run.completed',
+          adapterId: context?.adapterId || 'external',
+          requestedAdapterId: context?.requestedAdapterId ?? null,
+          runId,
+          purpose: 'PRODUCTION',
+          agentVersionId: typeof run.agentVersionId === 'string' ? run.agentVersionId : null,
+          status: 'COMPLETED',
+          errorClass: 'none',
+          usageEvidenceStatus: 'unknown',
+          finalOutputPresent: typeof output.response === 'string',
+        }),
+      },
       latencyMs,
     });
     return completed;
   }
 
-  async failExternalRun(runId: string, message: string) {
+  async failExternalRun(
+    runId: string,
+    message: string,
+    context?: { adapterId?: string; requestedAdapterId?: string | null; kind?: 'run.failed' | 'run.deadline_exceeded' | 'provider.result_unknown'; errorClass?: 'execution' | 'deadline' | 'provider_unknown' | 'contract' },
+  ) {
     const completedAt = new Date();
     const existing = await this.prisma.run.findUnique({
       where: { id: runId },
-      select: { startedAt: true },
+      select: { startedAt: true, agentVersionId: true },
     });
     if (!existing) throw new NotFoundException('Run 不存在');
     const latencyMs = existing.startedAt ? completedAt.getTime() - existing.startedAt.getTime() : undefined;
@@ -301,7 +389,22 @@ export class AgentRuntimeService {
       type: 'run.failed',
       name: 'Application Run Failed',
       step: 'application-bridge',
-      payload: { status: 'FAILED', error: message },
+      payload: {
+        status: 'FAILED',
+        error: message,
+        runtimeEvent: runtimeStructuredEvent({
+          kind: context?.kind || 'run.failed',
+          adapterId: context?.adapterId || 'external',
+          requestedAdapterId: context?.requestedAdapterId ?? null,
+          runId,
+          purpose: 'PRODUCTION',
+          agentVersionId: typeof existing.agentVersionId === 'string' ? existing.agentVersionId : null,
+          status: 'FAILED',
+          errorClass: context?.errorClass || 'execution',
+          usageEvidenceStatus: 'unknown',
+          finalOutputPresent: false,
+        }),
+      },
       error: message,
       latencyMs,
     });
@@ -407,6 +510,28 @@ export class AgentRuntimeService {
         },
       },
       update: {},
+    });
+  }
+
+  private structuredEvent(envelope: RuntimeEnvelope, adapterId: string, event: {
+    kind: 'run.started' | 'run.completed' | 'run.failed' | 'run.cancelled' | 'run.deadline_exceeded' | 'provider.result_unknown';
+    status: 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+    errorClass: 'none' | 'contract' | 'cancelled' | 'deadline' | 'provider_unknown' | 'execution';
+    usageEvidenceStatus: 'reported' | 'partial' | 'unknown';
+    finalOutputPresent: boolean;
+    requestedAdapterId?: string | null;
+  }) {
+    return runtimeStructuredEvent({
+      kind: event.kind,
+      adapterId,
+      requestedAdapterId: event.requestedAdapterId ?? null,
+      runId: envelope.runId || '',
+      purpose: envelope.purpose,
+      agentVersionId: envelope.agentVersionSnapshot.id,
+      status: event.status,
+      errorClass: event.errorClass,
+      usageEvidenceStatus: event.usageEvidenceStatus,
+      finalOutputPresent: event.finalOutputPresent,
     });
   }
 

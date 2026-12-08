@@ -1,4 +1,7 @@
 # 当前内部预发布验收仪表
+
+2026-12-02：候选人黄金链的合成工程与真实模型已分开记录，见 [CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md](CANDIDATE_GOLDEN_DUAL_EVIDENCE_2026-12-02.md)。聚焦隔离脚本退出码 0 只证明合成工程链；本片没有跑真实模型质量。下面 2026-10 的段落是当时快照。整体仍 NOT_ACCEPTED。
+
 2026-10-24 latest: FIRST-QUESTION-PRESENTATION protocol integration passed its limited local API/browser/strict-restore gate and independent original-log review; exact new candidate CI/PR is pending. Last merged baseline PR62/7e29d768 is foundation only. Overall NOT_ACCEPTED; see QUESTION_PRESENTATION_EVIDENCE.md.
 
 更新：2026-10-23。用途：内部证据复核与缺陷关闭；**整体NOT_ACCEPTED，不批准完整产品交付或生产发布**。

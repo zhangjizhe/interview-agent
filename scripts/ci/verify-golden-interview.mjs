@@ -138,6 +138,26 @@ try {
   assert.equal(await prisma.assessmentEvidence.count({ where: { evaluationRunId: run.id } }), 1);
   const persistedRecommendations = await request(`/interview/training-recommendations?targetJobId=${job.id}`);
   assert.equal(persistedRecommendations.find(row => row.id === recommendation.id).attempts[0].retestInterviewId, retest.interviewId);
+  const usageSummary = await request('/usage/summary');
+  const ownStarts = await prisma.usageLedger.findMany({ where: { userId, type: 'INTERVIEW_START' }, select: { units: true } });
+  assert.equal(ownStarts.length, 2);
+  assert.ok(ownStarts.every(row => row.units === 1));
+  assert.equal(usageSummary.scope, 'USER');
+  assert.equal(usageSummary.quotaScope, 'USER');
+  assert.equal(usageSummary.resetTimezone, 'Asia/Shanghai');
+  assert.match(usageSummary.resetTimeLabel, /北京时间/);
+  assert.equal(usageSummary.monthly_usage.interview_count.status, 'known');
+  assert.equal(usageSummary.monthly_usage.interview_count.value, 2);
+  assert.equal(usageSummary.interview_count, 2);
+  assert.equal(usageSummary.practiceQuota.unit, 'interview_start');
+  assert.equal(usageSummary.practiceQuota.interviewsUsed, 2);
+  assert.equal(usageSummary.practiceQuota.interviewLimit, 3);
+  assert.equal(usageSummary.practiceQuota.interviewsRemaining, 1);
+  assert.equal(usageSummary.practiceQuota.state, 'available');
+  assert.equal(usageSummary.practiceQuota.blockedBy, null);
+  if (usageSummary.estimated_cost_status !== 'known') assert.equal(usageSummary.estimated_cost, null);
+  assert.equal(JSON.stringify(usageSummary).includes('Synthetic interview answer'), false);
+  console.log('PASS golden API usage summary: own interview count 2 matches ledger and seeded free-plan remaining is 1; a non-known cost must stay null. This line is not a measured bill or model-quality result');
   console.log('PASS golden API engineering loop: real weak FINAL -> recommendation -> unique completion without score change -> linked retest -> new FINAL/same skill aggregation62.5/trend35 -> repeat end idempotency; synthetic scores only, not learning effectiveness');
 
 } finally { await profile(null); await prisma.$disconnect(); }

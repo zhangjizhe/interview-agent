@@ -4,6 +4,7 @@ import { validateSync } from 'class-validator';
 import { CreateConfiguredAgentDto } from '../modules/agent-lab/dto/agent.dto';
 import { assertSchema, validateConfiguredVersion } from '../modules/agent-lab/configured-runtime.contract';
 import { ConfiguredRuntimeService, RuntimeCancelledError } from '../modules/agent-lab/configured-runtime.service';
+import { RuntimeDeadlineExceededError, RuntimeProviderResultUnknownError } from '../modules/agent-lab/runtime-event';
 import { ConfiguredRunJobsService } from '../modules/agent-lab/configured-run-jobs.service';
 import { tenantContext } from '../modules/organizations/tenant-context';
 
@@ -54,6 +55,7 @@ describe('Configured runtime independent regression', () => {
     ['unbounded budget', { runtimeConfig: { adapter: 'single-agent-v1', maxEstimatedCostCny: Infinity, maxDurationMs: 1000 } }],
     ['unknown model field', { modelConfig: { provider: 'qwen', maxTokens: 20, temperature: 0, apiKey: 'synthetic-forbidden' } }],
     ['unsupported bindings', { toolBindings: { tools: ['arbitrary'] } }],
+    ['memory bindings', { memoryBindings: { longTerm: ['milvus'] } }],
     ['invalid schema', { inputSchema: { type: 'object', required: ['missing'] } }],
   ])('rejects %s', (_name, extra) => { expect(() => validateConfiguredVersion(single('one', extra))).toThrow(); });
   it('rejects cycles and unreachable nodes', () => {
@@ -175,6 +177,47 @@ describe('Configured runtime independent regression', () => {
     expect(h.gateway.chat).toHaveBeenCalledTimes(1);
     expect(h.prisma.run.updateMany.mock.calls.some(call => call[0].data.estimatedCost === null)).toBe(true);
   });
+  it('classifies an exhausted runtime deadline before the model request', async () => {
+    const h = harness(), version = single();
+    const now = 1_700_000_000_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValueOnce(now).mockReturnValue(now + 5_000);
+    await expect(h.service.execute('user', h.run, version, { message: 'initial' }, await h.service.prepare(version, 'workspace'))).rejects.toBeInstanceOf(RuntimeDeadlineExceededError);
+    expect(h.gateway.chat).not.toHaveBeenCalled();
+    clock.mockRestore();
+  });
+  it('preserves checkpoint cancellation and trace failure instead of a provider-unknown result', async () => {
+    const h = harness(), version = single();
+    const prepared = await h.service.prepare(version, 'workspace');
+    h.prisma.run.findFirst.mockResolvedValueOnce(h.run).mockResolvedValue({ ...h.run, cancelRequestedAt: new Date() });
+    (h.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'x'.repeat(256), usage: { promptTokens: 4, completionTokens: 2 } };
+      yield { content: 'later', finishReason: 'stop' as const };
+    });
+    await expect(h.service.execute('user', { ...h.run, budget: { streamOutput: true } }, version, { message: 'initial' }, prepared)).rejects.toBeInstanceOf(RuntimeCancelledError);
+    const traceFailure = harness();
+    const tracePrepared = await traceFailure.service.prepare(version, 'workspace');
+    traceFailure.trace.append.mockImplementation(async (_id: string, event: { type?: string }) => {
+      if (event.type === 'model.stream') throw new Error('synthetic trace unavailable');
+    });
+    (traceFailure.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'y'.repeat(256), usage: { promptTokens: 4, completionTokens: 2 } };
+    });
+    await expect(traceFailure.service.execute('user', { ...traceFailure.run, budget: { streamOutput: true } }, version, { message: 'initial' }, tracePrepared)).rejects.toThrow('synthetic trace unavailable');
+  });
+  it('classifies an incomplete provider stream after the call as result-unknown', async () => {
+    const h = harness(), version = single();
+    h.gateway.chat.mockResolvedValue({ content: 'partial', provider: 'qwen', model: 'synthetic-model', usage: { promptTokens: 10, completionTokens: 5 }, finishReason: 'error' });
+    await expect(h.service.execute('user', h.run, version, { message: 'initial' }, await h.service.prepare(version, 'workspace'))).rejects.toBeInstanceOf(RuntimeProviderResultUnknownError);
+    expect(h.gateway.chat).toHaveBeenCalledTimes(1);
+    const streamed = harness();
+    const streamedVersion = single();
+    const streamedPrepared = await streamed.service.prepare(streamedVersion, 'workspace');
+    (streamed.gateway as any).streamChat = jest.fn(async function* () {
+      yield { content: 'partial', usage: { promptTokens: 4, completionTokens: 1 } };
+      throw new Error('disconnect');
+    });
+    await expect(streamed.service.execute('user', { ...streamed.run, budget: { streamOutput: true } }, streamedVersion, { message: 'initial' }, streamedPrepared)).rejects.toBeInstanceOf(RuntimeProviderResultUnknownError);
+  });
   it('does not execute after another worker owns the lease', async () => {
     const h = harness(), version = single();
     h.prisma.run.findFirst.mockResolvedValue({ ...h.run, leaseOwner: 'owner-two' });
@@ -198,6 +241,15 @@ describe('Configured run queue independent regression', () => {
     await expect(scoped(() => h.jobs.enqueue('user', 'agent', dto, true))).resolves.toMatchObject({ reused: true });
     await expect(scoped(() => h.jobs.enqueue('user', 'agent', { ...dto, input: { message: 'changed' } }, true))).rejects.toThrow();
     expect(h.prisma.run.create).toHaveBeenCalledTimes(1);
+    expect(stored.budget.maxToolCalls).toBe(0);
+  });
+  it('budgets exactly one tool call when a single Agent binds collections', async () => {
+    const h = jobs();
+    h.runtime.prepareConfiguredRun.mockResolvedValue({ workspace: { id: 'workspace' }, version: single('one', { knowledgeBindings: { collectionIds: ['collection-1'] } }) });
+    h.prisma.run.findFirst.mockResolvedValue(null);
+    h.prisma.run.create.mockImplementation(async ({ data }) => ({ ...data, id: 'queued-knowledge' }));
+    await scoped(() => h.jobs.enqueue('user', 'agent', { input: { message: 'synthetic' }, requestKey: 'knowledge-key' }, false));
+    expect(h.prisma.run.create.mock.calls[0][0].data.budget.maxToolCalls).toBe(1);
   });
   it('only cancels pending/running rows and never overwrites a terminal row', async () => {
     const h = jobs(); h.runtime.getRun.mockResolvedValue({ id: 'queued', requestKey: 'key', status: 'COMPLETED' });

@@ -4,12 +4,23 @@ import { ConfigService } from '@nestjs/config';
 import { Plan, Prisma, UsageLedgerType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
-import { requireTenant } from '../../organizations/tenant-context';
+import { requireTenant, type QuotaFailure } from '../../organizations/tenant-context';
 import type { ChatParams } from '../providers/types';
 import type { AnswerCacheLimits } from '../cache/answer-cache.fingerprint';
+import { formatShanghaiReset, readUserInterviewLimit, utcMonthPeriod, USAGE_RESET_TIMEZONE } from './usage-period';
 
 export class QuotaExceededException extends HttpException {
-  constructor() { super({ code: 'QUOTA_EXCEEDED', message: '本月额度已用完，请联系管理员或下月重试。' }, 429); }
+  constructor(details?: { remaining?: number; resetsAt?: string; unit?: 'interview_start' | 'llm_call'; message?: string }) {
+    const period = utcMonthPeriod(new Date());
+    const resetsAt = details?.resetsAt ?? period.resetsAt.toISOString();
+    const resetTimeLabel = formatShanghaiReset(new Date(resetsAt));
+    const remaining = details?.remaining ?? 0;
+    const unit = details?.unit ?? 'llm_call';
+    const message = details?.message ?? (unit === 'interview_start'
+      ? `本月练习额度已用完，剩余 ${remaining} 场。重置时间 ${resetTimeLabel}。`
+      : `本月模型调用额度已用完。重置时间 ${resetTimeLabel}。`);
+    super({ code: 'QUOTA_EXCEEDED', message, remaining, resetsAt, resetTimezone: USAGE_RESET_TIMEZONE, resetTimeLabel, unit }, 429);
+  }
 }
 
 @Injectable()
@@ -17,18 +28,18 @@ export class QuotaService {
   private readonly logger = new Logger(QuotaService.name);
   constructor(private prisma: PrismaService, private config: ConfigService, @Optional() private metrics?: MetricsService) {}
 
-  private periodStart() {
-    const now = new Date();
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  private userInterviewLimit() {
+    return readUserInterviewLimit(this.config.get<string>('quota.monthlyInterviewLimit') || process.env.QUOTA_MONTHLY_INTERVIEW_LIMIT);
   }
 
   /** 组织行锁串行化检查与记账；事务内不调用外部服务。失败调用也占用已提交的次数。 */
   private async consume<T>(type: UsageLedgerType, create: (tx: Prisma.TransactionClient, plan: Plan, receiptId: string) => Promise<{ result: T; interviewId?: string; metadata?: Prisma.InputJsonValue }>): Promise<T> {
     const scope = requireTenant();
     const { organizationId, userId } = scope;
-    if (scope.quotaFailure) throw new HttpException(scope.quotaFailure, scope.quotaFailure.status);
+    if (scope.quotaFailure) throw new HttpException(publicQuotaBody(scope.quotaFailure), scope.quotaFailure.status);
     if (!userId) throw new ServiceUnavailableException('Quota identity required');
-    const periodStart = this.periodStart();
+    const period = utcMonthPeriod(new Date());
+    const periodStart = period.periodStart;
     const receiptId = randomUUID();
     try {
       const accepted = await this.prisma.$transaction(async tx => {
@@ -36,13 +47,12 @@ export class QuotaService {
         const plan = organization.plan;
         const limit = type === 'LLM_CALL' ? plan.monthlyLlmCalls : plan.monthlyInterviews;
         const used = (await tx.usageLedger.aggregate({ where: { organizationId, periodStart, type }, _sum: { units: true } }))._sum.units || 0;
-        if (used >= limit) throw new QuotaExceededException();
+        if (used >= limit) throw new QuotaExceededException({ remaining: 0, resetsAt: period.resetsAt.toISOString(), unit: type === 'INTERVIEW_START' ? 'interview_start' : 'llm_call' });
         if (type === 'INTERVIEW_START') {
-          const raw = this.config.get<string>('quota.monthlyInterviewLimit') || process.env.QUOTA_MONTHLY_INTERVIEW_LIMIT;
-          const userLimit = raw ? Number(raw) : null;
-          if (userLimit !== null && Number.isInteger(userLimit) && userLimit > 0) {
-            const userUsed = (await tx.usageLedger.aggregate({ where: { userId, periodStart, type }, _sum: { units: true } }))._sum.units || 0;
-            if (userUsed >= userLimit) throw new QuotaExceededException();
+          const userLimit = this.userInterviewLimit();
+          if (userLimit !== null) {
+            const userUsed = (await tx.usageLedger.aggregate({ where: { organizationId, userId, periodStart, type }, _sum: { units: true } }))._sum.units || 0;
+            if (userUsed >= userLimit) throw new QuotaExceededException({ remaining: 0, resetsAt: period.resetsAt.toISOString(), unit: 'interview_start' });
           }
         }
         const { result, interviewId, metadata } = await create(tx, plan, receiptId);
@@ -52,13 +62,11 @@ export class QuotaService {
       if (accepted.warning) this.logger.warn({ event: 'quota_warning', organizationId, type, periodStart: periodStart.toISOString(), threshold: 0.9 });
       return accepted.result;
     } catch (error) {
-      const response = error instanceof HttpException ? error.getResponse() : null;
-      const code = response && typeof response === 'object' && 'code' in response ? String(response.code) : 'QUOTA_UNAVAILABLE';
-      const status = error instanceof HttpException ? error.getStatus() : 503;
-      const message = error instanceof HttpException ? error.message : '额度服务暂不可用，请稍后重试。';
-      if (code === 'QUOTA_EXCEEDED') this.metrics?.reject('quota');
-      scope.quotaFailure = { code, status, message };
-      throw new HttpException({ code, message }, status);
+      if (isStartIdempotencyConflict(error)) throw error;
+      const failure = toQuotaFailure(error);
+      if (failure.code === 'QUOTA_EXCEEDED') this.metrics?.reject('quota');
+      scope.quotaFailure = failure;
+      throw new HttpException(publicQuotaBody(failure), failure.status);
     }
   }
 
@@ -109,4 +117,39 @@ export class QuotaService {
       return { result: interview, interviewId: interview.id };
     });
   }
+}
+
+/** Same practice-start key lost the insert race. The transaction rolled back, so quota was not charged. */
+export function isStartIdempotencyConflict(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const candidate = error as { code?: unknown; meta?: { target?: unknown } };
+  if (candidate.code !== 'P2002') return false;
+  const target = candidate.meta?.target;
+  const text = Array.isArray(target) ? target.join(',') : String(target ?? '');
+  return text.includes('startIdempotencyKey');
+}
+
+export function publicQuotaBody(failure: QuotaFailure) {
+  const { status, ...body } = failure;
+  return body;
+}
+
+export function toQuotaFailure(error: unknown): QuotaFailure {
+  if (error instanceof HttpException) {
+    const response = error.getResponse();
+    const body = typeof response === 'object' && response ? response as Record<string, unknown> : {};
+    const message = typeof body.message === 'string' ? body.message : typeof response === 'string' ? response : error.message;
+    const failure: QuotaFailure = {
+      status: error.getStatus(),
+      code: typeof body.code === 'string' ? body.code : 'QUOTA_UNAVAILABLE',
+      message,
+    };
+    if (typeof body.remaining === 'number') failure.remaining = body.remaining;
+    if (typeof body.resetsAt === 'string') failure.resetsAt = body.resetsAt;
+    if (body.resetTimezone === 'Asia/Shanghai') failure.resetTimezone = 'Asia/Shanghai';
+    if (typeof body.resetTimeLabel === 'string') failure.resetTimeLabel = body.resetTimeLabel;
+    if (body.unit === 'interview_start' || body.unit === 'llm_call') failure.unit = body.unit;
+    return failure;
+  }
+  return { status: 503, code: 'QUOTA_UNAVAILABLE', message: '额度服务暂不可用，请稍后重试。' };
 }

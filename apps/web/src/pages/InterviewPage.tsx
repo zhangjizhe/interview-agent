@@ -5,7 +5,6 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
 import {
   Send,
-  Bot,
   Loader2,
   FileText,
   Menu,
@@ -89,6 +88,7 @@ export function InterviewPage() {
   const currentInterviewId = useRef(interviewId);
   currentInterviewId.current = interviewId;
   const [confirmationError, setConfirmationError] = useState('');
+  const [historyPhase, setHistoryPhase] = useState<'loading' | 'ready' | 'error'>('loading');
   const [messageFeedback, setMessageFeedback] = useState<Record<number, 'UP' | 'DOWN'>>({});
   const handleMessageFeedback = async (index: number, rating: 'UP' | 'DOWN') => {
     if (!interviewId || messageFeedback[index]) return;
@@ -189,11 +189,13 @@ export function InterviewPage() {
     const lifetime = pageLifetime.current;
     const request = ++historyRequest.current;
     const snapshot = useInterviewStore.getState().messages;
+    setHistoryPhase('loading');
     (async () => {
+      const current = () => pageLifetime.current === lifetime && historyRequest.current === request;
       try {
         const res = await fetch(`/api/interview/${interviewId}`);
         const data = await safeJson(res);
-        if (pageLifetime.current !== lifetime || historyRequest.current !== request
+        if (!current()
           || useInterviewStore.getState().streaming
           || useInterviewStore.getState().messages !== snapshot) return;
         if (data?.messages) {
@@ -223,8 +225,10 @@ export function InterviewPage() {
           setResumeConfirmed(data.resumeConfirmed);
         }
         setQuestionState({ sessionId: interviewId, question: data?.questionProtocol === 'presentation/v1' ? readPresentedQuestion(data.currentQuestion) : null });
+        if (current()) setHistoryPhase('ready');
       } catch (err) {
         console.error('加载失败:', err);
+        if (current()) setHistoryPhase('error');
       }
     })();
   }, [interviewId, navigate, setMessages, setReport, setResume, setResumeConfirmed, setInterviewStatus]);
@@ -474,52 +478,48 @@ export function InterviewPage() {
     >
       {/* 简历确认面板（未确认时全屏覆盖） */}
       {!resumeConfirmed && resume && (
-        <div className="absolute inset-0 z-40 bg-white/95 backdrop-blur-sm flex items-center justify-center p-4 md:p-8">
-          <div className="max-w-2xl w-full bg-white border-2 border-blue-200 rounded-2xl shadow-xl p-5 md:p-8 space-y-4">
-            <div className="flex items-center gap-2">
-              <FileText className="w-6 h-6 text-blue-600" />
-              <h2 className="text-lg md:text-xl font-semibold text-slate-900">
-                请先确认简历信息
-              </h2>
+        <div className="room-confirm-backdrop absolute inset-0 z-40 flex items-center justify-center p-4 md:p-8">
+          <div className="room-confirm-card space-y-4">
+            <div className="flex items-center gap-3">
+              <span className="studio-icon" aria-hidden="true"><FileText size={18} /></span>
+              <h2>请先确认简历信息</h2>
             </div>
-            <div className="text-sm text-slate-600">
+            <p className="studio-helper">
               系统已根据你上传的简历自动生成以下信息，
-              <span className="font-medium text-slate-900">确认无误后</span>
+              <strong>确认无误后</strong>
               再开始面试。如需修改，请重新上传。
-            </div>
+            </p>
 
-            <div className="bg-slate-50 rounded-xl p-4 space-y-3">
+            <div className="resume-facts">
               {resume.name && (
                 <div className="flex">
-                  <div className="w-16 text-xs text-slate-500 flex-shrink-0">姓名</div>
+                  <div>姓名</div>
                   <div className="text-sm text-slate-900 font-medium">{resume.name}</div>
                 </div>
               )}
               <div className="flex">
-                <div className="w-16 text-xs text-slate-500 flex-shrink-0">岗位</div>
+                <div>岗位</div>
                 <div className="text-sm text-slate-900">{resume.position}</div>
               </div>
               {resume.summary && (
                 <div className="flex">
-                  <div className="w-16 text-xs text-slate-500 flex-shrink-0">摘要</div>
+                  <div>摘要</div>
                   <div className="text-sm text-slate-700 line-clamp-3">{resume.summary}</div>
                 </div>
               )}
               {resume.skills && (
                 <div className="flex">
-                  <div className="w-16 text-xs text-slate-500 flex-shrink-0">技能</div>
-                  <div className="text-sm text-slate-700 flex flex-wrap gap-1">
+                  <div>技能</div>
+                  <div>
                     {resume.skills.split(/[、,，]/).filter(Boolean).slice(0, 12).map((s, i) => (
-                      <span key={i} className="px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded text-xs">
-                        {s.trim()}
-                      </span>
+                      <span key={i} className="room-skill">{s.trim()}</span>
                     ))}
                   </div>
                 </div>
               )}
               {resume.createdAt && (
                 <div className="flex">
-                  <div className="w-16 text-xs text-slate-500 flex-shrink-0">上传</div>
+                  <div>上传</div>
                   <div className="text-xs text-slate-500">
                     {new Date(resume.createdAt).toLocaleString('zh-CN')}
                   </div>
@@ -538,7 +538,7 @@ export function InterviewPage() {
               <button
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="text-sm text-slate-600 hover:text-blue-600 underline disabled:opacity-50"
+                className="studio-text-button"
               >
                 {uploading ? '上传中...' : '重新上传简历'}
               </button>
@@ -550,7 +550,7 @@ export function InterviewPage() {
                 onClick={confirmResumeStart}
                 aria-busy={confirming}
                 disabled={confirming}
-                className="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg flex items-center justify-center gap-2 disabled:opacity-50"
+                className="studio-button primary upload-submit"
               >
                 {confirming ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                 {confirming ? '正在确认简历' : '确认无误，开始面试'}
@@ -588,10 +588,8 @@ export function InterviewPage() {
             <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
               当前面试
             </div>
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
-              <div className="text-sm font-medium text-slate-900">
-                本次模拟面试
-              </div>
+            <div className="room-session-card">
+              <h2>本次模拟面试</h2>
 
               {/* 简历状态 + 上传/换 */}
               <div className="mt-3 pt-3 border-t border-blue-200">
@@ -606,7 +604,7 @@ export function InterviewPage() {
                   <div className="flex items-center gap-2 text-xs">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
                     <span className="text-slate-700 flex-1 truncate">
-                      📄 {resume.name || '已上传简历'}
+                      {resume.name || '已上传简历'}
                     </span>
                     <button
                       onClick={() => fileInputRef.current?.click()}
@@ -642,7 +640,7 @@ export function InterviewPage() {
           {isReadOnly ? (
             <button
               onClick={() => navigate('/interviews')}
-              className="w-full flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium py-2 px-3 rounded-lg transition"
+              className="studio-button secondary"
             >
               <ArrowLeft className="w-4 h-4" /> 返回面试记录
             </button>
@@ -650,7 +648,7 @@ export function InterviewPage() {
             <button
               onClick={handleEnd}
               disabled={ending || streaming || confirming}
-              className="w-full flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium py-2 px-3 rounded-lg transition disabled:opacity-50"
+              className="studio-button primary"
             >
               {ending ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
               {ending ? '生成报告中...' : '结束并生成报告'}
@@ -663,7 +661,7 @@ export function InterviewPage() {
                 else navigate('/');
               }}
               disabled={ending || streaming || confirming}
-              className="w-full flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-sm font-medium py-2 px-3 rounded-lg transition"
+              className="studio-button secondary"
             >
               <X className="w-4 h-4" /> {ending ? '退出中...' : resumeConfirmed || currentQuestion ? '退出面试，不生成报告' : '放弃面试，返回首页'}
             </button>
@@ -672,17 +670,17 @@ export function InterviewPage() {
       </aside>
 
       {/* 主对话区 */}
-      <div ref={conversationRef} className="flex-1 flex flex-col bg-slate-50 min-w-0">
+      <div ref={conversationRef} className="room-stage flex-1 flex flex-col min-w-0">
         {report ? (
           <div className="flex-1 overflow-y-auto p-4 md:p-6">
-            <div className="max-w-3xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-5 md:p-8">
-              <h2 className="text-2xl font-bold text-slate-900 mb-2">📊 面试报告</h2>
+            <div className="studio-card room-report">
+              <h2>面试报告</h2>
 
               {/* 面试者信息 */}
               {report.candidate && (
-                <div className="bg-gradient-to-br from-blue-50 to-violet-50 rounded-xl p-4 mb-5 border border-blue-100">
+                <div className="room-session-card" style={{ marginBottom: 18 }}>
                   <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-600 to-violet-600 text-white flex items-center justify-center text-lg font-semibold flex-shrink-0">
+                    <div className="brand-mark grid h-11 w-11 place-items-center text-base font-semibold text-white flex-shrink-0">
                       {(report.candidate.name || '匿').slice(0, 1)}
                     </div>
                     <div className="flex-1 min-w-0">
@@ -741,34 +739,31 @@ export function InterviewPage() {
                 </div>
               )}
 
-              <div className="text-sm text-slate-500 mb-6">
-                总分：
-                <span className="text-3xl font-bold text-blue-600">{report.overallScore}</span> /
-                100
-              </div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 mb-6">
+              <p className="score-line">
+                总分 <strong>{report.overallScore}</strong> / 100
+              </p>
+              <div className="room-score-grid">
                 {Object.entries(report.scores as any).map(([key, value]) => (
-                  <div key={key} className="bg-slate-50 rounded-lg p-3 md:p-4">
-                    <div className="text-xs text-slate-500 uppercase mb-1 truncate">{key}</div>
-                    <div className="text-xl font-semibold text-slate-900">{value as number}</div>
+                  <div key={key}>
+                    <span>{key}</span>
+                    <strong>{value as number}</strong>
                   </div>
                 ))}
               </div>
 
-              {report.strengths && (
-                <Section title="✨ 优点" content={report.strengths} />
+                {report.strengths && (
+                <Section title="优点" content={report.strengths} />
               )}
               {report.weaknesses && (
-                <Section title="⚠️ 不足" content={report.weaknesses} />
+                <Section title="不足" content={report.weaknesses} />
               )}
               {report.suggestions && (
-                <Section title="💡 建议" content={report.suggestions} />
+                <Section title="建议" content={report.suggestions} />
               )}
 
-              {/* 返回首页按钮 */}
               <button
                 onClick={() => navigate('/')}
-                className="mt-6 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg flex items-center justify-center gap-2"
+                className="studio-button primary upload-submit"
               >
                 <ArrowLeft className="w-4 h-4" /> 返回首页
               </button>
@@ -777,20 +772,18 @@ export function InterviewPage() {
         ) : (
           <>
             {/* 移动端顶部条 */}
-            <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 pt-safe">
+            <div className="room-mobile-bar md:hidden border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 pt-safe">
               <div className="flex items-center gap-2 min-w-0">
                 <button type="button" ref={menuRef} aria-label="打开面试菜单" aria-controls="interview-navigation" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)} className="p-1.5 hover:bg-slate-100 rounded">
                   <Menu className="w-5 h-5 text-slate-700" />
                 </button>
-                <span className="text-sm font-medium text-slate-700 truncate">
-                  面试 #{interviewId?.slice(0, 8)}
-                </span>
+                <strong className="truncate">模拟练习</strong>
               </div>
             </div>
 
             {/* 简历摘要面板（可折叠） */}
             {(resume || uploadedName) && (
-              <div className="bg-white border-b border-slate-200">
+              <div className="room-resume-bar border-b border-slate-200">
                 <button
                   onClick={() => setResumePanelOpen(!resumePanelOpen)}
                   className="w-full px-4 md:px-6 py-2.5 flex items-center justify-between text-sm hover:bg-slate-50"
@@ -827,9 +820,7 @@ export function InterviewPage() {
                             .filter(Boolean)
                             .slice(0, 12)
                             .map((s, i) => (
-                              <span key={i} className="text-xs px-2 py-0.5 bg-blue-50 text-blue-700 rounded">
-                                {s}
-                              </span>
+                              <span key={i} className="room-skill">{s}</span>
                             ))}
                         </div>
                       </div>
@@ -862,19 +853,25 @@ export function InterviewPage() {
                 </div>
               )}
 
-              <div className="max-w-3xl mx-auto space-y-4 md:space-y-6">
+              <div className="room-thread">
                 {isReadOnly && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2 text-sm text-amber-800">
+                  <div className="room-banner warning">
                     <Lock className="w-4 h-4 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1">
-                      <div className="font-medium">此面试已结束</div>
-                      <div className="text-xs text-amber-700 mt-0.5">评价尚未生成，消息输入已禁用。请返回面试记录重试生成评价。</div>
+                    <div>
+                      <strong>此面试已结束</strong>
+                      评价尚未生成，消息输入已禁用。请返回面试记录重试生成评价。
                     </div>
                   </div>
                 )}
-                {messages.length === 0 && !isReadOnly && (
-                  <div className="text-center text-slate-400 py-12 md:py-20">
-                    <Bot className="w-12 h-12 mx-auto mb-3 text-slate-300" />
+                {messages.length === 0 && historyPhase === 'loading' && (
+                  <div className="room-empty" role="status"><span className="page-spinner-ring" aria-hidden="true" /><p>正在读取本场练习…</p></div>
+                )}
+                {messages.length === 0 && historyPhase === 'error' && (
+                  <div className="room-empty"><p role="alert">本场对话暂时无法读取。请稍后重新进入。</p></div>
+                )}
+                {messages.length === 0 && historyPhase === 'ready' && !isReadOnly && (
+                  <div className="room-empty">
+                    <span className="brand-mark" aria-hidden="true">面</span>
                     <p>题目准备后，请围绕当前题目作答。</p>
                   </div>
                 )}
@@ -894,12 +891,12 @@ export function InterviewPage() {
                 ))}
                 {/* 候选人只看到复核状态，不暴露内部评分或操作信息。 */}
                 {hitlPending && (
-                  <div className="bg-amber-50 border border-amber-300 rounded-xl p-4">
-                    <div className="flex items-center gap-2">
-                      <ShieldAlert className="w-5 h-5 text-amber-600" />
-                      <span className="font-semibold text-amber-800">回答正在复核</span>
+                  <div className="room-banner warning">
+                    <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+                    <div>
+                      <strong>回答正在复核</strong>
+                      系统正在确认本轮回答，请稍候。
                     </div>
-                    <p className="mt-2 text-sm text-amber-700">系统正在确认本轮回答，请稍候。</p>
                   </div>
                 )}
                 {/* 重连提示 */}
@@ -912,22 +909,24 @@ export function InterviewPage() {
               </div>
             </div>
 
-            {streamError && <p role="alert" className="mx-auto max-w-3xl px-3 py-2 text-sm text-red-700">{streamError}</p>}
+            {streamError && <p role="alert" className="studio-notice danger" style={{ width: 'min(100%, 760px)', marginInline: 'auto' }}>{streamError}</p>}
 
             {resumeConfirmed && !isReadOnly && (
-              <section aria-label="当前题目" className="mx-auto w-full max-w-3xl px-4 py-3 text-sm text-slate-700 border-t border-slate-200">
-                {currentQuestion && <p className="whitespace-pre-wrap">{currentQuestion.question}</p>}
-                {currentQuestion?.state === 'PROCESSING' && <p role="status">回答正在处理，请稍候；可刷新核验进度。</p>}
-                {currentQuestion?.state === 'UNKNOWN' && <p role="alert">回答结果尚未确认，已暂停重复提交。请刷新核验状态。</p>}
-                {!currentQuestion && <p>当前没有可作答题目，可核验题目状态或结束面试。</p>}
-                {!streaming && <button type="button" onClick={confirmResumeStart} disabled={confirming} className="mt-2 text-blue-700 disabled:opacity-50">{confirming ? '正在核验...' : '核验题目状态'}</button>}
-                {confirmationError && <p role="alert" className="mt-2 text-red-700">{confirmationError}</p>}
+              <section aria-label="当前题目" className="room-prompt">
+                <div className="room-prompt-card">
+                  <p className="studio-eyebrow">当前题目</p>
+                  {currentQuestion && <p className="room-prompt-text">{currentQuestion.question}</p>}
+                  {currentQuestion?.state === 'PROCESSING' && <p role="status" className="studio-helper">回答正在处理，请稍候；可刷新核验进度。</p>}
+                  {currentQuestion?.state === 'UNKNOWN' && <p role="alert" className="studio-helper">回答结果尚未确认，已暂停重复提交。请刷新核验状态。</p>}
+                  {!currentQuestion && <p className="studio-helper">当前没有可作答题目，可核验题目状态或结束面试。</p>}
+                  {!streaming && <button type="button" onClick={confirmResumeStart} disabled={confirming}>{confirming ? '正在核验...' : '核验题目状态'}</button>}
+                  {confirmationError && <p role="alert" className="studio-helper">{confirmationError}</p>}
+                </div>
               </section>
             )}
 
-            {/* 输入区 */}
             <div
-              className="border-t border-slate-200 bg-white p-3 md:p-4"
+              className="room-composer p-3 md:p-4"
               style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
             >
               <div className="max-w-3xl mx-auto flex gap-2 md:gap-3 items-end">
@@ -1001,11 +1000,9 @@ export function InterviewPage() {
 
 function Section({ title, content }: { title: string; content: string }) {
   return (
-    <div className="mb-6">
-      <h3 className="text-sm font-semibold text-slate-900 mb-2">{title}</h3>
-      <div className="text-sm text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-lg p-4 break-words">
-        {content}
-      </div>
-    </div>
+    <section>
+      <h3>{title}</h3>
+      <p>{content}</p>
+    </section>
   );
 }

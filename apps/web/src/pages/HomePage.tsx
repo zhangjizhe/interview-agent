@@ -4,8 +4,13 @@ import { AlertTriangle, ArrowRight, Briefcase, CheckCircle2, ChevronRight, FileU
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { safeJson } from '../utils/safeJson';
-import { confidenceLabel, getInterviewAction, readinessLabel, type InterviewRecord, type ReadinessSummary, type TargetJob, type UsageSummary } from '../utils/training';
+import { confidenceLabel, formatUsageNote, getInterviewAction, quotaRefusalMessage, readinessLabel, type InterviewRecord, type ReadinessSummary, type TargetJob, type UsageSummary } from '../utils/training';
 import { getSession } from '../utils/auth';
+import { beginInterviewStart, clearInterviewStartReceipt, postPracticeStart, readInterviewStartReceipt, type PracticeStartBody } from '../utils/interview-start';
+
+function hasUnresolvedStart(userId: string, intentKey: string): boolean {
+  return Boolean(sessionStorage.getItem(intentKey) || readInterviewStartReceipt(userId));
+}
 
 interface ResumeSummary {
   id?: string;
@@ -40,13 +45,13 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   const deletePending = useRef(false);
   const retryPending = useRef(false);
   const startIntentKey = `ia_interview_start_unresolved:${userId}`;
-  const [startUnresolved, setStartUnresolved] = useState(() => Boolean(sessionStorage.getItem(startIntentKey)));
+  const [startUnresolved, setStartUnresolved] = useState(() => hasUnresolvedStart(userId, startIntentKey));
   const startController = useRef<AbortController | null>(null);
   const viewScope = useRef<object>({});
   useEffect(() => {
     viewScope.current = {};
     setError(''); setMessage(''); setStarting(false); startPending.current = false;
-    setStartUnresolved(Boolean(sessionStorage.getItem(startIntentKey)));
+    setStartUnresolved(hasUnresolvedStart(userId, startIntentKey));
     return () => { viewScope.current = {}; startController.current?.abort(); };
   }, [view, startIntentKey]);
 
@@ -113,7 +118,7 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
       const response = await fetch('/api/usage/summary');
       const data = await safeJson(response);
       if (!response.ok || data?._error) throw new Error(data?.message || '无法读取使用量');
-      return data as UsageSummary;
+      return data;
     },
   });
 
@@ -123,8 +128,8 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   const practiceSkills = readiness?.targetJob?.skillRequirements || [];
   useEffect(() => { setPracticeSkillId(''); }, [activeJob?.id, activeJob?.profileVersion]);
 
-  const startInterview = async () => {
-    if (startPending.current || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess) return;
+  const startInterview = async (retryStored = false) => {
+    if (startPending.current || (!retryStored && startUnresolved) || !jobsQuery.isSuccess || !resumesQuery.isSuccess) return;
     if (!activeJob) {
       navigate('/prepare/jobs');
       return;
@@ -133,7 +138,26 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
       navigate('/prepare/resumes');
       return;
     }
-    if (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId))) return;
+    if (!retryStored && interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId))) return;
+    const requested: PracticeStartBody = {
+      mode: interviewMode,
+      targetJobId: activeJob.id,
+      position: activeJob.title,
+      level: activeJob.level,
+      practiceSkillId: interviewMode === 'SKILL_PRACTICE' ? practiceSkillId : null,
+    };
+    const stored = retryStored ? readInterviewStartReceipt(userId) : null;
+    if (retryStored && !stored) {
+      setError('没有可重放的创建请求。请核对记录后再开始。');
+      return;
+    }
+    const started = stored ? { key: stored.key, body: stored.body } : beginInterviewStart(userId, requested);
+    if ('blocked' in started) {
+      sessionStorage.setItem(startIntentKey, 'pending');
+      setStartUnresolved(true);
+      setError('上一次创建使用的练习设置与当前不同。请先核对面试记录；确认后才会开始新的一场。');
+      return;
+    }
     const scope = viewScope.current;
     startPending.current = true;
     setStarting(true);
@@ -142,20 +166,19 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
     const controller = new AbortController(); startController.current = controller;
     const timer = window.setTimeout(() => controller.abort(), 60_000);
     try {
-      const response = await fetch('/api/interview/start', {
-        method: 'POST', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          position: activeJob.title,
-          level: activeJob.level || undefined,
-          targetJobId: activeJob.id,
-          mode: interviewMode,
-          practiceSkillId: interviewMode === 'SKILL_PRACTICE' ? practiceSkillId : undefined,
-        }),
-      });
+      const response = await postPracticeStart(started.key, started.body, controller.signal);
       const data = await safeJson(response);
       if (viewScope.current !== scope) return;
+      const refused = quotaRefusalMessage(data);
+      if (refused) {
+        clearInterviewStartReceipt(userId);
+        sessionStorage.removeItem(startIntentKey);
+        setStartUnresolved(false);
+        setError(refused);
+        return;
+      }
       if (!response.ok || data?._error || typeof data?.interviewId !== 'string' || !data.interviewId.trim()) throw new Error(data?.message || '无法开始面试');
+      clearInterviewStartReceipt(userId);
       sessionStorage.removeItem(startIntentKey);
       navigate(`/interview/${encodeURIComponent(data.interviewId)}`);
     } catch (err: any) {
@@ -217,65 +240,51 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
   });
   const practiceContent = <div className="practice-page studio-page">
     <header className="studio-page-heading"><p className="studio-eyebrow">PRACTICE / 模拟练习</p><h1>选择这次练习的方向</h1><p>确认当前岗位和简历，再选择完整模拟或单技能练习。点击开始前不会创建面试。</p></header>
+    {jobsQuery.isError && <p role="alert" className="studio-notice danger">目标岗位暂时无法读取。<button type="button" className="studio-button subtle" disabled={jobsQuery.isFetching} onClick={() => void jobsQuery.refetch()}>重新读取岗位</button></p>}
+    {resumesQuery.isError && <p role="alert" className="studio-notice warning">简历状态暂时无法确认。<button type="button" className="studio-button subtle" disabled={resumesQuery.isFetching} onClick={() => void resumesQuery.refetch()}>重新读取简历</button></p>}
     <section className="practice-prerequisites" aria-label="练习准备检查">
       <Link to="/prepare/jobs" className="studio-card"><span className="studio-icon"><Briefcase size={19}/></span><div><h2>目标岗位</h2><p>{jobsQuery.isError ? '读取失败，请重试' : jobsQuery.isPending ? '正在读取…' : activeJob ? [activeJob.title,activeJob.level].filter(Boolean).join(' · ') : '请先设置目标岗位'}</p></div><span>{activeJob ? '管理' : '去设置'} →</span></Link>
       <Link to="/prepare/resumes" className="studio-card"><span className="studio-icon"><FileUp size={19}/></span><div><h2>个人简历</h2><p>{resumesQuery.isError ? '读取失败，请重试' : resumesQuery.isPending ? '正在读取…' : hasResume ? '已读取到保存的简历，本场仍需确认' : '请先上传一份简历'}</p></div><span>{hasResume ? '检查' : '去上传'} →</span></Link>
     </section>
-    {activeJob && <section className="studio-card practice-settings" aria-labelledby="start-interview-title" aria-busy={starting}>            <h2 id="start-interview-title" className="text-lg font-semibold">面试设置</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">本场面试将围绕 <span className="font-medium text-slate-900">{activeJob.title}</span>{activeJob.level ? ` · ${activeJob.level}` : ''} 进行。</p>
-            <fieldset disabled={starting}><div className="mt-5 grid grid-cols-2 border border-slate-200 p-1">
-              <button
-                type="button"
-                aria-pressed={interviewMode === 'FULL_SIMULATION'} onClick={() => setInterviewMode('FULL_SIMULATION')}
-                className={`px-3 py-2 text-sm font-medium ${interviewMode === 'FULL_SIMULATION' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-              >
-                完整模拟
-              </button>
-              <button
-                type="button"
-                aria-pressed={interviewMode === 'SKILL_PRACTICE'} onClick={() => setInterviewMode('SKILL_PRACTICE')}
-                className={`px-3 py-2 text-sm font-medium ${interviewMode === 'SKILL_PRACTICE' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'}`}
-              >
-                单技能练习
-              </button>
+    {activeJob && <section className="studio-card practice-settings" aria-labelledby="start-interview-title" aria-busy={starting}>
+            <h2 id="start-interview-title">面试设置</h2>
+            <p className="studio-helper">本场面试将围绕 <strong>{activeJob.title}</strong>{activeJob.level ? ` · ${activeJob.level}` : ''} 进行。</p>
+            <fieldset disabled={starting}>
+            <div className="practice-modes">
+              <button type="button" aria-pressed={interviewMode === 'FULL_SIMULATION'} onClick={() => setInterviewMode('FULL_SIMULATION')} className="practice-mode">完整模拟</button>
+              <button type="button" aria-pressed={interviewMode === 'SKILL_PRACTICE'} onClick={() => setInterviewMode('SKILL_PRACTICE')} className="practice-mode">单技能练习</button>
             </div>
             <p className="studio-helper">{interviewMode === 'FULL_SIMULATION' ? '围绕当前岗位开展综合问答，进入房间后先确认本场简历。' : '聚焦一项岗位技能练习，需要先选择该岗位已有的技能。'}</p>
             {interviewMode === 'SKILL_PRACTICE' && (
-              <label className="mt-4 block text-sm font-medium text-slate-700">
+              <label className="studio-field">
                 练习技能
-                <select
-                  value={practiceSkillId}
-                  onChange={(event) => setPracticeSkillId(event.target.value)}
-                  className="mt-1.5 h-10 w-full border border-slate-300 bg-white px-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                >
+                <select value={practiceSkillId} onChange={(event) => setPracticeSkillId(event.target.value)}>
                   <option value="">选择一项岗位技能</option>
                   {practiceSkills.map((requirement) => (
-                    <option key={requirement.skill.id} value={requirement.skill.id}>
-                      {requirement.skill.name}
-                    </option>
+                    <option key={requirement.skill.id} value={requirement.skill.id}>{requirement.skill.name}</option>
                   ))}
                 </select>
               </label>
             )}
             {interviewMode === 'SKILL_PRACTICE' && (readinessQuery.isPending ? <p role="status" className="studio-helper">正在读取岗位技能…</p> : readinessQuery.isError ? <p role="alert" className="studio-notice warning">岗位技能读取失败。<button type="button" className="studio-button subtle" onClick={() => void readinessQuery.refetch()} disabled={readinessQuery.isFetching}>重新读取技能</button></p> : !practiceSkills.length ? <p className="studio-helper">当前岗位尚无可选技能，可补充职位描述，或切回完整模拟。<Link to="/prepare/jobs" className="studio-text-button">编辑岗位</Link></p> : null)}
-            <div className="mt-5 border border-slate-200 bg-slate-50 p-3">
-              <div className="flex items-start gap-2">
-                <FileUp className="mt-0.5 h-4 w-4 text-slate-600" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-medium">{hasResume ? '已找到可用简历' : '需要上传简历'}</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">{hasResume ? '可直接开始，系统会基于简历和当前岗位提问。' : '上传简历后才能开始个性化模拟。'}</p><p className="mt-1 text-xs text-slate-500">支持 PDF / Markdown / TXT，最大 10 MB。</p>
-                </div>
+            <div className="practice-resume-note">
+              <FileUp size={18} aria-hidden="true" />
+              <div>
+                <strong>{hasResume ? '已找到可用简历' : '需要上传简历'}</strong>
+                <p>{hasResume ? '可直接开始，系统会基于简历和当前岗位提问。' : '上传简历后才能开始个性化模拟。'}</p>
+                <p>支持 PDF / Markdown / TXT，最大 10 MB。</p>
               </div>
-              {!hasResume && <Link to="/prepare/resumes" className="studio-button secondary mt-3">上传简历<ArrowRight size={16} aria-hidden="true"/></Link>}
             </div>
-            </fieldset>{!starting && <Link to="/prepare/resumes" className="studio-text-button mt-3 inline-flex">查看简历库 / 上传新简历</Link>}
-            {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-            {(starting) && <p role="status" className="mt-4 text-sm text-slate-600">正在处理，请等待结果，勿重复提交。</p>}
-            {startUnresolved && <div className="studio-notice warning"><p>本次创建结果需要核对。先检查面试记录；重新读取资料不会再次创建面试。</p><Link to="/interviews" className="studio-button secondary">查看面试记录</Link><button type="button" className="studio-button subtle" onClick={() => { sessionStorage.removeItem(startIntentKey); setStartUnresolved(false); setError(''); }}>已核对，允许再次创建</button></div>}
-            <p className="studio-helper">开始会创建新面试并使用面试额度；后续回答与报告可能产生模型费用。</p>
-            <div className="studio-action-row mt-5">
+            {!hasResume && <Link to="/prepare/resumes" className="studio-button secondary mt-3">上传简历<ArrowRight size={16} aria-hidden="true"/></Link>}
+            </fieldset>
+            {!starting && <Link to="/prepare/resumes" className="studio-text-button mt-3 inline-flex">查看简历库 / 上传新简历</Link>}
+            {error && <p role="alert" className="studio-notice danger">{error}</p>}
+            {starting && <p role="status" className="studio-helper">正在处理，请等待结果，勿重复提交。</p>}
+            {startUnresolved && <div className="studio-notice warning"><p>本次创建结果需要核对。再次提交会复用同一次请求，不会另开一场；重新读取资料也不会创建面试。</p><Link to="/interviews" className="studio-button secondary">查看面试记录</Link><button type="button" className="studio-button secondary" onClick={() => void startInterview(true)}>再次提交同一创建请求</button><button type="button" className="studio-button subtle" onClick={() => { clearInterviewStartReceipt(userId); sessionStorage.removeItem(startIntentKey); setStartUnresolved(false); setError(''); }}>已核对，允许再次创建</button></div>}
+            <p className="studio-helper">开始会创建新面试并使用面试额度；后续回答与报告可能产生模型费用。<Link to="/usage" className="studio-text-button">查看剩余额度</Link></p>
+            <div className="studio-action-row">
               {!starting && <Link to="/" className="studio-button secondary">返回首页</Link>}
-              <button type="button" disabled={!hasResume || starting || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess || (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId)))} onClick={startInterview} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-blue-300">
+              <button type="button" disabled={!hasResume || starting || startUnresolved || !jobsQuery.isSuccess || !resumesQuery.isSuccess || (interviewMode === 'SKILL_PRACTICE' && (!readinessQuery.isSuccess || !practiceSkills.some(item => item.skill.id === practiceSkillId)))} onClick={() => void startInterview(false)} className="studio-button primary">
                 {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
                 开始面试
               </button>
@@ -284,43 +293,39 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
     {jobsQuery.isSuccess && !activeJob && <section className="studio-card studio-empty"><Briefcase size={26} aria-hidden="true"/><h2>先确定练习的目标</h2><p>设置岗位后，这里会提供对应的练习模式。简历可以先上传，资料会保留在个人简历库。</p><Link to="/prepare/jobs" className="studio-button primary">设置目标岗位<ArrowRight size={16} aria-hidden="true"/></Link></section>}
   </div>;
 
+  if (view === 'practice') return practiceContent;
+
   return (
-    <div className={view === 'practice' ? '' : 'mx-auto max-w-6xl px-4 py-6 md:px-6 md:py-10'}>
+    <div className="studio-page workspace-page">
 
-      {jobsQuery.isError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">目标岗位暂时无法读取。<button type="button" className="ml-2 underline" disabled={jobsQuery.isFetching} onClick={() => void jobsQuery.refetch()}>重新读取岗位</button></p>}
-      {resumesQuery.isError && <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">简历状态暂时无法确认。<button type="button" className="ml-2 underline" disabled={resumesQuery.isFetching} onClick={() => void resumesQuery.refetch()}>重新读取简历</button></p>}
-      {view !== 'practice' && interviewsQuery.isError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">面试记录暂时无法读取。<button type="button" className="ml-2 underline" disabled={interviewsQuery.isFetching} onClick={() => void interviewsQuery.refetch()}>重新读取面试记录</button></p>}
-      {message && <p role="status" className="mb-5 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p>}
-      {error && !deleteCandidate && !retryCandidate && view !== 'practice' && <p role="alert" className="mb-5 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+      {jobsQuery.isError && <p role="alert" className="studio-notice danger">目标岗位暂时无法读取。<button type="button" className="studio-button subtle" disabled={jobsQuery.isFetching} onClick={() => void jobsQuery.refetch()}>重新读取岗位</button></p>}
+      {resumesQuery.isError && <p role="alert" className="studio-notice warning">简历状态暂时无法确认。<button type="button" className="studio-button subtle" disabled={resumesQuery.isFetching} onClick={() => void resumesQuery.refetch()}>重新读取简历</button></p>}
+      {interviewsQuery.isError && <p role="alert" className="studio-notice danger">面试记录暂时无法读取。<button type="button" className="studio-button subtle" disabled={interviewsQuery.isFetching} onClick={() => void interviewsQuery.refetch()}>重新读取面试记录</button></p>}
+      {message && <p role="status" className="studio-notice success">{message}</p>}
+      {error && !deleteCandidate && !retryCandidate && <p role="alert" className="studio-notice danger">{error}</p>}
 
-      {view === 'practice' ? practiceContent : view === 'overview' ? (
+      {view === 'overview' ? (
         <>
-          <section className="studio-dashboard-hero">
-            <div className="flex flex-wrap items-start justify-between gap-5">
-              <div>
-                <p className="text-sm font-medium text-blue-700">面试训练</p>
-                <h1 className="mt-1 text-2xl font-semibold">为目标岗位做准备</h1>
-                {activeJob ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-                    <Briefcase className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                    <span className="font-medium text-slate-900">{activeJob.title}</span>
-                    {activeJob.level && <span>{activeJob.level}</span>}
-                    {activeJob.company && <span>{activeJob.company}</span>}
-                    <Link to="/prepare/jobs" className="ml-1 font-medium text-blue-700 hover:text-blue-800">编辑岗位</Link>
-                  </div>
-                ) : (
-                  <p className="mt-3 text-sm leading-6 text-slate-600">先设置目标岗位，再开始一场有针对性的模拟面试。</p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => navigate('/practice')}
-                className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
-              >
-                <Play className="h-4 w-4" aria-hidden="true" />
-                开始模拟面试
-              </button>
+          <section className="workspace-hero">
+            <div>
+              <p className="studio-eyebrow">面试训练</p>
+              <h1>为目标岗位做准备</h1>
+              {activeJob ? (
+                <div className="job-line">
+                  <Briefcase size={16} aria-hidden="true" />
+                  <strong>{activeJob.title}</strong>
+                  {activeJob.level && <span>{activeJob.level}</span>}
+                  {activeJob.company && <span>{activeJob.company}</span>}
+                  <Link to="/prepare/jobs" className="studio-text-button">编辑岗位</Link>
+                </div>
+              ) : (
+                <p className="lede">先设置目标岗位，再开始一场有针对性的模拟面试。</p>
+              )}
             </div>
+            <button type="button" onClick={() => navigate('/practice')} className="studio-button primary">
+              <Play size={16} aria-hidden="true" />
+              开始模拟面试
+            </button>
           </section>
 
           <section className="dashboard-preparation" aria-label="面试准备资料">
@@ -330,27 +335,21 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
           <CandidateJourney activeJob={activeJob} hasResume={hasResume} readiness={readiness} />
 
           {jobsQuery.isPending ? <p role="status" className="studio-card studio-empty">正在读取准备资料…</p> : jobsQuery.isError ? null : !activeJob ? (
-            <section className="border border-slate-200 bg-white p-6 md:p-8">
-              <Briefcase className="h-6 w-6 text-blue-600" aria-hidden="true" />
-              <h2 className="mt-4 text-lg font-semibold">设置第一个目标岗位</h2>
-              <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">添加岗位、职级和可选职位描述，后续面试和准备度都会以此为上下文。</p>
-              <Link to="/prepare/jobs" className="mt-5 inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
-                设置岗位
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
+            <section className="studio-card studio-empty">
+              <Briefcase size={26} aria-hidden="true" />
+              <h2>设置第一个目标岗位</h2>
+              <p>添加岗位、职级和可选职位描述，后续面试和准备度都会以此为上下文。</p>
+              <Link to="/prepare/jobs" className="studio-button primary">设置岗位<ArrowRight size={16} aria-hidden="true" /></Link>
             </section>
           ) : (
             <DashboardReadiness readiness={readiness} loading={readinessQuery.isLoading} failed={readinessQuery.isError} onStart={() => navigate('/practice')} onUpload={() => navigate('/prepare/resumes')} hasResume={hasResume} />
           )}
 
-          <section className="mt-8 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+          <section className="dashboard-columns">
             <div>
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-base font-semibold">最近面试</h2>
-                <Link to="/interviews" className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:text-blue-800">
-                  查看全部
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+              <div className="recent-head">
+                <h2>最近面试</h2>
+                <Link to="/interviews">查看全部<ChevronRight size={16} aria-hidden="true" /></Link>
               </div>
               {interviewsQuery.isPending ? <p role="status" className="studio-card studio-empty">正在读取面试记录…</p> : interviewsQuery.isSuccess ? <InterviewList interviews={interviews.slice(0, 5)} onRetry={interview => { setError(''); setRetryCandidate(interview); }} retryingId={retryingId} /> : null}
             </div>
@@ -359,14 +358,14 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
         </>
       ) : (
         <section>
-          <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+          <div className="workspace-hero">
             <div>
-              <p className="text-sm font-medium text-blue-700">训练记录</p>
-              <h1 className="mt-1 text-2xl font-semibold">面试记录</h1>
-              <p className="mt-2 text-sm text-slate-600">继续未完成的面试、打开已生成的评价，或在评价失败时重试。</p>
+              <p className="studio-eyebrow">训练记录</p>
+              <h1>面试记录</h1>
+              <p className="lede">继续未完成的面试、打开已生成的评价，或在评价失败时重试。</p>
             </div>
-            <button type="button" onClick={() => navigate('/practice')} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
-              <Play className="h-4 w-4" aria-hidden="true" />
+            <button type="button" onClick={() => navigate('/practice')} className="studio-button primary">
+              <Play size={16} aria-hidden="true" />
               开始模拟面试
             </button>
           </div>
@@ -377,26 +376,24 @@ export function HomePage({ view = 'overview' }: { view?: 'overview' | 'interview
         </section>
       )}
 
-      {view !== 'practice' && emptyRoomsQuery.data && emptyRoomsQuery.data.length > 0 && (
-        <section className="mt-8 border border-amber-200 bg-amber-50 p-4">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-            <div>
-              <h2 className="text-sm font-semibold text-amber-900">待处理的空面试</h2>
-              <p className="mt-1 text-sm text-amber-800">这些面试开始后超过 30 分钟仍未有对话，可清理以保持记录准确。</p>
-            </div>
+      {emptyRoomsQuery.data && emptyRoomsQuery.data.length > 0 && (
+        <section className="studio-notice warning empty-rooms">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <div>
+            <h2>待处理的空面试</h2>
+            <p>这些面试开始后超过 30 分钟仍未有对话，可清理以保持记录准确。</p>
           </div>
-          <div className="mt-3 space-y-2">
+          <ul>
             {emptyRoomsQuery.data.map((room) => (
-              <div key={room.id} className="flex flex-wrap items-center justify-between gap-3 border border-amber-200 bg-white px-3 py-2">
-                <span className="text-sm text-slate-700">{room.position}{room.level ? ` · ${room.level}` : ''}</span>
-                <button type="button" disabled={deletingId === room.id} onClick={() => { setError(''); setDeleteCandidate(room); }} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+              <li key={room.id}>
+                <span>{room.position}{room.level ? ` · ${room.level}` : ''}</span>
+                <button type="button" disabled={deletingId === room.id} onClick={() => { setError(''); setDeleteCandidate(room); }} className="studio-button danger">
                   {deletingId === room.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Trash2 className="h-4 w-4" aria-hidden="true" />}
                   删除
                 </button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       )}
 
@@ -422,16 +419,16 @@ function CandidateJourney({ activeJob, hasResume, readiness }: { activeJob?: Tar
     { label: '训练复测', complete: Boolean(readiness?.available) },
   ];
   return (
-    <section className="mb-8 border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
-        <h2 className="text-sm font-semibold">当前训练路径</h2>
-        <span className="text-xs text-slate-500">仅在真实证据完成后更新</span>
-      </div>
-      <ol className="grid divide-y divide-slate-100 md:grid-cols-4 md:divide-x md:divide-y-0">
+    <section className="studio-card journey-card" aria-label="当前训练路径">
+      <header>
+        <h2>当前训练路径</h2>
+        <span>仅在真实证据完成后更新</span>
+      </header>
+      <ol className="journey-steps">
         {steps.map((step, index) => (
-          <li key={step.label} className="flex items-center gap-3 px-5 py-4">
-            <span className={`grid h-6 w-6 place-items-center rounded-full text-xs font-semibold ${step.complete ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>{step.complete ? '✓' : index + 1}</span>
-            <span className={`text-sm font-medium ${step.complete ? 'text-slate-900' : 'text-slate-500'}`}>{step.label}</span>
+          <li key={step.label} className={step.complete ? 'is-done' : 'is-waiting'}>
+            <span className={`step-index${step.complete ? ' is-done' : ''}`}>{step.complete ? '✓' : index + 1}</span>
+            <strong>{step.label}</strong>
           </li>
         ))}
       </ol>
@@ -447,8 +444,8 @@ function DashboardReadiness({ readiness, loading, failed, hasResume, onUpload, o
   onUpload: () => void;
   onStart: () => void;
 }) {
-  if (loading) return <section className="border border-slate-200 bg-white p-6 text-sm text-slate-600">正在加载准备度...</section>;
-  if (failed || !readiness) return <section className="border border-red-200 bg-red-50 p-6 text-sm text-red-800">准备度暂时无法加载，不会显示估计分数。</section>;
+  if (loading) return <section className="studio-card studio-empty" role="status">正在加载准备度...</section>;
+  if (failed || !readiness) return <section role="alert" className="studio-notice danger">准备度暂时无法加载，不会显示估计分数。</section>;
 
   const components = [
     { label: '简历证据', complete: readiness.components.resumeEvidence.status === 'AVAILABLE', detail: readiness.components.resumeEvidence.evidenceCount ? `已找到 ${readiness.components.resumeEvidence.evidenceCount} 条简历证据` : '尚未找到简历证据' },
@@ -457,44 +454,44 @@ function DashboardReadiness({ readiness, loading, failed, hasResume, onUpload, o
   ];
 
   return (
-    <section className="grid border border-slate-200 bg-white lg:grid-cols-[260px_1fr]">
-      <div className="border-b border-slate-200 p-5 lg:border-b-0 lg:border-r">
-        <p className="text-sm font-medium text-slate-600">准备度</p>
-        <p className={`mt-3 text-3xl font-semibold ${readiness.available ? 'text-slate-900' : 'text-amber-800'}`}>{readinessLabel(readiness)}</p>
-        <p className="mt-2 text-sm text-slate-600">证据置信度：{confidenceLabel(readiness.confidence)}</p>
-        {readiness.available && <p className="mt-3 text-xs leading-5 text-slate-500">{readiness.disclaimer}</p>}
+    <section className="studio-card readiness-panel">
+      <div className="readiness-score">
+        <p className="readiness-kicker">准备度</p>
+        <p className={`readiness-value${readiness.available ? '' : ' is-pending'}`}>{readinessLabel(readiness)}</p>
+        <p className="studio-helper">证据置信度：{confidenceLabel(readiness.confidence)}</p>
+        {readiness.available && <p className="studio-helper">{readiness.disclaimer}</p>}
       </div>
-      <div className="p-5">
+      <div className="readiness-body">
         {readiness.available ? (
           <div>
-            <h2 className="text-base font-semibold">当前评估基础</h2>
-            <p className="mt-1 text-sm text-slate-600">分数仅基于当前岗位下的简历、正式面试和技能证据。</p>
+            <h2>当前评估基础</h2>
+            <p>分数仅基于当前岗位下的简历、正式面试和技能证据。</p>
           </div>
         ) : (
           <div>
-            <h2 className="text-base font-semibold">还不能估计准备度</h2>
-            <p className="mt-1 text-sm text-slate-600">完成以下证据后，系统才会显示准备度分数。</p>
+            <h2>还不能估计准备度</h2>
+            <p>完成以下证据后，系统才会显示准备度分数。</p>
           </div>
         )}
-        <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <div className="readiness-metrics">
           {components.map((component) => (
-            <div key={component.label} className="border border-slate-200 p-3">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className={`h-4 w-4 ${component.complete ? 'text-emerald-600' : 'text-slate-300'}`} aria-hidden="true" />
-                <span className="text-sm font-medium">{component.label}</span>
-              </div>
-              <p className="mt-2 text-xs leading-5 text-slate-600">{component.detail}</p>
+            <div key={component.label} className="readiness-metric">
+              <h3>
+                <CheckCircle2 size={16} aria-hidden="true" color={component.complete ? '#1d7a52' : '#c5cad3'} />
+                {component.label}
+              </h3>
+              <p>{component.detail}</p>
             </div>
           ))}
         </div>
         {!readiness.available && (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <ul className="flex-1 space-y-1 text-sm text-amber-800">
+          <div className="readiness-actions">
+            <ul>
               {readiness.missingReasons.map((reason) => <li key={reason}>{reason}</li>)}
             </ul>
-            <button type="button" onClick={hasResume ? onStart : onUpload} className="inline-flex items-center gap-2 rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700">
+            <button type="button" onClick={hasResume ? onStart : onUpload} className="studio-button primary">
               {hasResume ? '开始首次面试' : '上传简历'}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -505,7 +502,8 @@ function DashboardReadiness({ readiness, loading, failed, hasResume, onUpload, o
 
 function NextStep({ activeJob, hasResume, usage }: { activeJob?: TargetJob; hasResume: boolean; usage?: UsageSummary; onUpload: () => void; onStart: () => void }) {
   if (!activeJob) return null;
-  return <aside className="studio-card p-5"><Sparkles className="h-5 w-5 text-blue-600" aria-hidden="true"/><h2 className="mt-3 text-base font-semibold">准备与积累</h2><p className="mt-2 text-sm leading-6 text-slate-600">{hasResume ? '面试结束后，在报告中查看评价依据，再进入定向训练。' : '先保存一份简历，让后续提问与个人经历建立关联。'}</p><Link to={hasResume ? '/training' : '/prepare/resumes'} className="studio-button subtle mt-3">{hasResume ? '查看训练建议' : '上传简历'}<ArrowRight size={15} aria-hidden="true"/></Link>{usage && <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500">本月已开始 {usage.interviewsUsed} 场面试{usage.interviewsRemaining === null ? '' : `，剩余 ${usage.interviewsRemaining} 场`}。</p>}</aside>;
+  const note = formatUsageNote(usage);
+  return <aside className="studio-card next-step"><Sparkles size={18} color="#4f46c8" aria-hidden="true"/><h2>准备与积累</h2><p>{hasResume ? '面试结束后，在报告中查看评价依据，再进入定向训练。' : '先保存一份简历，让后续提问与个人经历建立关联。'}</p><Link to={hasResume ? '/training' : '/prepare/resumes'} className="studio-button subtle">{hasResume ? '查看训练建议' : '上传简历'}<ArrowRight size={15} aria-hidden="true"/></Link>{note && <p className="usage-note">{note}<Link to="/usage">查看使用量</Link></p>}</aside>;
 }
 
 function InterviewList({ interviews, onRetry, retryingId }: { interviews: InterviewRecord[]; onRetry: (interview: InterviewRecord) => void; retryingId: string | null }) {
@@ -515,31 +513,31 @@ function InterviewList({ interviews, onRetry, retryingId }: { interviews: Interv
   }
 
   return (
-    <div className="border border-slate-200 bg-white">
-      {interviews.map((interview, index) => {
+    <div className="record-list">
+      {interviews.map((interview) => {
         const action = getInterviewAction(interview);
         const actionLabel = action === 'CONTINUE' ? '继续面试' : action === 'OPEN_REPORT' ? '打开评价' : '重试评价';
         const status = action === 'CONTINUE'
-          ? { label: '进行中', className: 'bg-blue-50 text-blue-700' }
+          ? { label: '进行中', className: 'progress' }
           : action === 'OPEN_REPORT'
-            ? { label: '已完成', className: 'bg-emerald-50 text-emerald-700' }
-            : { label: '评价未生成', className: 'bg-amber-50 text-amber-800' };
+            ? { label: '已完成', className: 'positive' }
+            : { label: '评价未生成', className: 'pending' };
         return (
-          <article key={interview.id} className={`flex flex-wrap items-center justify-between gap-4 p-4 ${index ? 'border-t border-slate-200' : ''}`}>
+          <article key={interview.id} className="studio-card record-row">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-medium">{interview.position}{interview.level ? ` · ${interview.level}` : ''}</h3>
-                <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${status.className}`}>{status.label}</span>
+                <h3>{interview.position}{interview.level ? ` · ${interview.level}` : ''}</h3>
+                <span className={`studio-badge ${status.className}`}>{status.label}</span>
               </div>
-              <p className="mt-1 text-sm text-slate-600">{new Date(interview.startedAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}{interview.report ? ` · 评价 ${interview.report.overallScore} 分` : action === 'RETRY_EVALUATION' ? ' · 未显示分数' : ''}</p>
+              <p className="record-meta">{new Date(interview.startedAt).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })}{interview.report ? ` · 评价 ${interview.report.overallScore} 分` : action === 'RETRY_EVALUATION' ? ' · 未显示分数' : ''}</p>
             </div>
             {action === 'RETRY_EVALUATION' ? (
-              <button type="button" disabled={retryingId === interview.id} onClick={() => onRetry(interview)} className="inline-flex items-center gap-2 rounded-md border border-amber-300 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-50">
+              <button type="button" disabled={retryingId === interview.id} onClick={() => onRetry(interview)} className="studio-button warning">
                 {retryingId === interview.id ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="h-4 w-4" aria-hidden="true" />}
                 {retryingId === interview.id ? '重试中' : actionLabel}
               </button>
             ) : (
-              <button type="button" onClick={() => navigate(action === 'OPEN_REPORT' ? `/reports/${encodeURIComponent(interview.id)}` : `/interview/${encodeURIComponent(interview.id)}`)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+              <button type="button" onClick={() => navigate(action === 'OPEN_REPORT' ? `/reports/${encodeURIComponent(interview.id)}` : `/interview/${encodeURIComponent(interview.id)}`)} className="studio-button secondary">
                 {actionLabel}
                 <ChevronRight className="h-4 w-4" aria-hidden="true" />
               </button>

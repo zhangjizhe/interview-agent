@@ -4,7 +4,7 @@
 
 ## 当前与目标
 
-当前：React双应用→NestJS模块化单体→Interview/Lab服务→LangGraph或配置型模型工作流→Gateway/数据。B1a改动中AgentRuntimeService通过构造期Registry包装既有实现（PR46精确CI验收并合并）；ToolRunner与配置运行尚未连通；Interview仍用legacy-sse-bridge。现有Single/Finite运行契约明确拒绝工具/知识/记忆非空绑定。
+当前：React双应用→NestJS模块化单体→Interview/Lab服务→LangGraph或配置型模型工作流→Gateway/数据。B1a改动中AgentRuntimeService通过构造期Registry包装既有实现（PR46精确CI验收并合并）。Interview 存量配置仍写 `legacy-sse-bridge`，2026-12-02 起与 `interview-turn` 同走回合适配器，会话快照仍未做。Single/Finite 仍拒绝非空工具绑定和记忆绑定。2026-12-03 起，显式资料集合绑定的单次只读 `knowledge.read` 从配置运行进入 ToolRunner；其余工具仍未迁。
 
 目标：领域状态与权限、版本和发布证据稳定，具体引擎/模型/检索/评测/观测可以替换。保留Prisma/PostgreSQL事实来源；Redis和向量索引不是身份/发布事实来源。
 
@@ -66,6 +66,16 @@ B1只包装现有运行路径并做双实现合同回归；B2逐个工具切换�
 
 RuntimeAdapterRegistry/Nest工厂已接入runAgent的准备与执行，包装legacy与single/finite，并以message能力拒绝未知或不支持的适配器。构造期注册对象/manifest为可信服务端配置，不是动态插件或沙箱。领域仍负责workspace、版本和Run终态/CAS/Trace/费用；队列准入与外部桥保留旧路径。
 
-当前内部context及返回值仍是既有执行输入/graph-result形状，不等于上文完整运行信封或统一事件合同；其他Ports仍PROPOSED。替代实现目前只有受限合成合同证据，不能声称真实生产引擎切换或完整B1完成。证据入口：docs/acceptance/RUNTIME_ADAPTER_REGISTRY_EVIDENCE.md。
+B1a 当时的 context 和返回值仍是既有执行输入/graph-result 形状。2026-12-02 起 prepare/execute 额外收到回合级信封，返回值仍走 graph-result，二者都不等于上文完整运行信封或统一事件存储；其他Ports仍PROPOSED。替代实现目前只有受限合成合同证据，不能声称真实生产引擎切换或完整B1完成。证据入口：docs/acceptance/RUNTIME_ADAPTER_REGISTRY_EVIDENCE.md。
 
 B1b增量（本地限定实链验收通过）：runAgent完成前经runtime-result.contract校验显式output/旧response对象；无效输出走既有失败状态/CAS/Trace，保留格式有效的适配器报告用量与估算，未知不补零。无API/schema/权限变更，非语义质量/完整信封/统一事件或真实账单。详见RUNTIME_RESULT_BOUNDARY_EVIDENCE.md；首新镜像API91/浏览器/严格恢复通过，精确CI待核。
+
+## B1 剩余合同增量（2026-12-02，未合并，不是完整 B1）
+
+在既有 Registry 与 B1b 边界上增加回合级运行信封和结构化事件，并把 Interview 回合接到 `ApplicationAdapterRegistry`。`legacy-sse-bridge` 与 `interview-turn` 是同一回合适配器；未知应用适配器在创建 Run 之前拒绝。身份、purpose 和 requestKey 来自服务端上下文。`RECORDED_IMPORT` 不启动适配器。适配器返回固定版本命令，领域服务写 Run、应用关联和完成输出。
+
+这仍不是上文的完整运行信封或统一事件存储。`turnId` 为空，会话快照未持久化，rubric 指纹为空，能力仍只有 message。结束、取消、时限和 Provider 结果未知在 Trace 事件中区分；Run 状态没有新枚举，时限与结果未知仍记 FAILED。旧 graph-result 完成边界保留。证据：`docs/acceptance/RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md`。
+
+## B2 增量（2026-12-03，未关闭）
+
+配置运行在资料集合非空时调用 `knowledge.read`。ToolRunner 记录调用和结果，并执行预算、审批和进程内禁用。来源是记录修订和内容哈希，资料正文不进入 Trace。记忆绑定、MCP 直调和其余工具都还没迁。这不是 B2 完成，也不是完整 B1。证据：`docs/acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md`。

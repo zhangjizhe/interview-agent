@@ -1,6 +1,10 @@
 # 商业化边界
 
-最后更新：2026-08-13
+最后更新：2026-12-02
+
+## 当前代码（第一片，不是商业闭环）
+
+2026-12-02 的源码里，登录用户可以打开 `/usage`。后端按本人和周期汇总 `interview_count`、成功 `evaluation_count`、`token_usage`、`estimated_cost`，以及 UTC 自然月和 Asia/Shanghai 日历日用量。未知费用保持 null。`POST /api/interview/start` 由服务端拒绝超限请求。免费/默认的个人次数上限仍是 `QUOTA_MONTHLY_INTERVIEW_LIMIT`；组织上限仍来自现有 Plan。没有支付、订阅、发票或套餐升降级。下面的套餐表仍是目标，不是已上线权益。
 
 ## 价值先于计费
 

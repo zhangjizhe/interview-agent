@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Bot, User as UserIcon, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { User as UserIcon, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react';
 
 interface ChatBubbleProps {
   role: 'user' | 'assistant';
@@ -21,23 +21,24 @@ export const ChatBubble = memo(function ChatBubble({
   const showFeedbackActions = !isUser && !streaming && Boolean(content) && Boolean(onFeedback);
 
   return (
-    <div className={`flex gap-2 md:gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
+    <div className={`chat-row flex gap-2 md:gap-3 ${isUser ? 'flex-row-reverse is-user' : 'is-assistant'}`}>
       <div
-        className={`flex-shrink-0 w-7 h-7 md:w-8 md:h-8 rounded-full flex items-center justify-center ${
-          isUser ? 'bg-blue-600' : 'bg-slate-700'
+        className={`chat-avatar flex-shrink-0 w-7 h-7 md:w-8 md:h-8 flex items-center justify-center text-white ${
+          isUser ? 'is-user bg-blue-600' : 'is-assistant'
         }`}
+        aria-hidden="true"
       >
         {isUser ? (
           <UserIcon className="w-3.5 h-3.5 md:w-4 h-4 text-white" />
         ) : (
-          <Bot className="w-3.5 h-3.5 md:w-4 h-4 text-white" />
+          <span className="text-xs font-semibold">面</span>
         )}
       </div>
       <div
-        className={`rounded-md px-3 py-2 md:px-4 md:py-3 text-sm md:text-base break-words whitespace-pre-wrap max-w-[85%] md:max-w-[70%] ${
+        className={`chat-bubble rounded-md px-3 py-2 md:px-4 md:py-3 text-sm md:text-base break-words whitespace-pre-wrap max-w-[85%] md:max-w-[70%] ${
           isUser
-            ? 'bg-blue-600 text-white'
-            : 'bg-white border border-slate-200 text-slate-900'
+            ? 'is-user bg-blue-600 text-white'
+            : 'is-assistant bg-white border border-slate-200 text-slate-900'
         }`}
       >
         {showThinkingPlaceholder ? (

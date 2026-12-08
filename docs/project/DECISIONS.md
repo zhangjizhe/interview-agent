@@ -1,5 +1,7 @@
 # 当前决策索引
 
+2026-12-02：练习开始的幂等回执放在已有 `interviews` 行上，按组织、用户和客户端键唯一，不另建发布系统。没有键的旧调用仍可创建不同面试。最终评价用现有 `EvaluationRun` 的 `PENDING` 抢占阻止重叠派发，不自动重跑失败报告。HTTPS 只保留未接入默认 Compose 的边缘示例。隔离恢复继续用 `verify-built-api.sh`，不把合成演练写成生产 RPO/RTO。整包仍 NOT_ACCEPTED。见 ../acceptance/TRUST_RELEASE_GATE_2026-12-02.md。
+
 2026-11-19：准备流程只以匹配ID/状态的回执显示成功；网络/服务/格式未知结果保留标记，不把超时称取消，不自动重写。核对须成功GET和显式确认，弹窗内能检查已读内容而不丢草稿。确认后的缓存更新与后台核对分开，避免GET拖住焦点；前端锁不冒充服务端幂等。无后端架构替换。详见../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md。
 
 2026-11-18：产品/设计/声明支持设备/发布恢复必须全部有对应版本证据才交付；本地测试和截图不能豁免真实闭环或实机。Web按认证会话持有私有缓存，一条JSON发布完整会话，拒绝四字段后写标记的伪原子方案。旧字段兼容只读到首次snapshot，退出tombstone防止复活；保持既有服务端鉴权与Lab隔离。候选未部署，升级/回滚需刷新重新登录验证。见../acceptance/COMMERCIAL_PRODUCT_DESIGN_GATE.md和SESSION_CACHE_ISOLATION.md。
@@ -66,6 +68,10 @@ the short parent-row transaction. Current uncommitted routes/UI integrate explic
 ADR24增量B1a（PR46精确CI验收并合并）：采用构造期可信RuntimeAdapterRegistry包装既有引擎并接入实际runAgent；保留领域状态/CAS/费用权限，未知能力显式拒绝，不引入动态代码加载或空注册表。统一事件与完整能力清单另批实现，不宣称完整B1。
 
 B1b增量（本地限定实链验收通过）：runAgent完成前经runtime-result.contract校验显式output/旧response对象；无效输出走既有失败状态/CAS/Trace，保留格式有效的适配器报告用量与估算，未知不补零。无API/schema/权限变更，非语义质量/完整信封/统一事件或真实账单。详见RUNTIME_RESULT_BOUNDARY_EVIDENCE.md；首新镜像API91/浏览器/严格恢复通过，精确CI待核。
+
+2026-12-02 B1 剩余增量（随后由 PR #89 合入，不宣称完整 B1）：继续包装既有引擎。回合信封和结构化事件是加性合同；Interview ApplicationAdapter 只产出固定版本命令，领域保留 Run、关联、权限和面试状态。未知适配器拒绝，录制导入不升级为真实运行。不引入动态插件或新表。见 RUNTIME_ENVELOPE_APPLICATION_ADAPTER_EVIDENCE.md。
+
+2026-12-03 B2 增量（未合并，不宣称 B2 关闭）：配置运行里唯一新增的受治理工具是只读 `knowledge.read`。它从既有执行入口进入 ToolRunner，不替换运行时，不迁移 MCP 直调，不开放记忆绑定。来源回执进 Trace，资料正文不进 Trace。见 KNOWLEDGE_READ_TOOL_EVIDENCE.md。
 
 B0策略准入增量（本地限定实链通过）：InterviewFlowController将startTurn的已发布策略/必需应用关联纳入模型前准入失败处理；不是可选观测失败。SSE错误与消息清理复用旧合同，complete/fail可选回写暂不变；无schema/公开API/权限变更。候选页面订阅错误显示并按会话切换清理，完整策略/遥测拆分及旧在途全局stream归属仍待。见INTERVIEW_POLICY_ADMISSION_EVIDENCE.md，未完成精确CI/发布。
 

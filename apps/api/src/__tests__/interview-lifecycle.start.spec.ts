@@ -18,6 +18,7 @@ jest.mock('../modules/interview/services/evaluation.service', () => ({
 }));
 
 import { InterviewLifecycleController } from '../modules/interview/controllers/interview-lifecycle.controller';
+import { practiceStartFingerprint } from '../modules/interview/practice-start-receipt';
 
 describe('InterviewLifecycleController start', () => {
   const prisma = {
@@ -150,17 +151,37 @@ describe('InterviewLifecycleController start', () => {
     const redis = { getClient: () => redisClient };
     const dto = { userId: 'ignored', position: 'AI Agent Engineer', targetJobId: 'job-1' };
     const req = { user: { userId: 'user-1' } };
+    const fingerprint = practiceStartFingerprint({ mode: 'FULL_SIMULATION', targetJobId: 'job-1', position: 'AI Agent Engineer' });
+    const rows = new Map<string, any>();
+    prisma.interview.findFirst.mockImplementation(async (args: { where: { startIdempotencyKey?: string; id?: string; userId?: string } }) => {
+      if (args.where.startIdempotencyKey) return rows.get(`${args.where.userId}:${args.where.startIdempotencyKey}`) ?? null;
+      if (args.where.id) return [...rows.values()].find(row => row.id === args.where.id && row.userId === args.where.userId) ?? null;
+      return null;
+    });
+    prisma.interview.create.mockImplementation(async ({ data }: { data: any }) => {
+      const row = { id: 'interview-1', resumeConfirmed: false, ...data };
+      if (data.startIdempotencyKey) rows.set(`${data.userId}:${data.startIdempotencyKey}`, row);
+      return row;
+    });
 
     const first = await controller(redis).startInterview(dto, req, 'idem-start-12345678');
     expect(first.interviewId).toBe('interview-1');
-    expect(usage.createInterview).toHaveBeenCalledTimes(1);
+    expect(usage.createInterview).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'user-1',
+      startIdempotencyKey: 'idem-start-12345678',
+      startRequestFingerprint: fingerprint,
+    }));
 
-    prisma.interview.findFirst.mockResolvedValueOnce({ id: 'interview-1', userId: 'user-1', resumeConfirmed: false });
     const replay = await controller(redis).startInterview(dto, req, 'idem-start-12345678');
     expect(replay.interviewId).toBe('interview-1');
     expect((replay as any).idempotentReplay).toBe(true);
     expect(usage.createInterview).toHaveBeenCalledTimes(1);
     expect(usage.assertInterviewAllowed).toHaveBeenCalledTimes(1);
+
+    store.clear();
+    const withoutRedis = await controller().startInterview(dto, req, 'idem-start-12345678');
+    expect((withoutRedis as any).idempotentReplay).toBe(true);
+    expect(usage.createInterview).toHaveBeenCalledTimes(1);
   });
 
   it('rejects concurrent in-flight start, mismatched payload reuse, and malformed Idempotency-Key', async () => {
@@ -189,10 +210,85 @@ describe('InterviewLifecycleController start', () => {
     ).rejects.toThrow('quota exceeded');
     expect(store.size).toBe(0);
 
-    // Mismatched payload reuse -> 409 Conflict
-    await controller(redis).startInterview({ userId: 'ignored', position: 'FE', targetJobId: 'job-1' }, req, 'idem-reuse-12345678');
+    // Mismatched payload reuse -> 409 Conflict, and the stored row is not replaced.
+    prisma.interview.findFirst.mockImplementation(async (args: { where: { startIdempotencyKey?: string; userId?: string } }) => {
+      if (args.where.userId === 'user-1' && args.where.startIdempotencyKey === 'idem-reuse-12345678') {
+        return {
+          id: 'interview-1',
+          userId: 'user-1',
+          startRequestFingerprint: practiceStartFingerprint({ mode: 'FULL_SIMULATION', targetJobId: 'job-1', position: 'FE' }),
+        };
+      }
+      return null;
+    });
     await expect(
       controller(redis).startInterview({ userId: 'ignored', position: 'BE', targetJobId: 'job-2' }, req, 'idem-reuse-12345678'),
     ).rejects.toBeInstanceOf(ConflictException);
+    expect(usage.createInterview).not.toHaveBeenCalled();
+  });
+
+  it('replays a concurrent unique-key insert without a second quota charge', async () => {
+    const fingerprint = practiceStartFingerprint({ mode: 'FULL_SIMULATION', targetJobId: 'job-1', position: 'AI Agent Engineer' });
+    const stored = {
+      id: 'interview-raced',
+      userId: 'user-1',
+      resumeConfirmed: false,
+      startIdempotencyKey: 'idem-race-12345678',
+      startRequestFingerprint: fingerprint,
+    };
+    prisma.interview.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(stored);
+    usage.createInterview.mockRejectedValueOnce({ code: 'P2002', meta: { target: ['organizationId', 'userId', 'startIdempotencyKey'] } });
+
+    const replay = await controller().startInterview(
+      { userId: 'ignored', position: 'AI Agent Engineer', targetJobId: 'job-1' },
+      { user: { userId: 'user-1' } },
+      'idem-race-12345678',
+    );
+    expect(replay.interviewId).toBe('interview-raced');
+    expect((replay as any).idempotentReplay).toBe(true);
+    expect(usage.createInterview).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns a saved report on a repeated end and does not start another evaluation', async () => {
+    const evaluation = { beginFinalEvaluation: jest.fn() };
+    const questionPresentation = {
+      reserveEnd: jest.fn().mockResolvedValue({
+        state: 'ALREADY_ENDED',
+        interview: { report: { id: 'report-1', currentEvaluationRunId: 'run-1' } },
+      }),
+    };
+    const lifecycle = new InterviewLifecycleController(
+      {} as any, {} as any, prisma as any, {} as any, resumeRag as any,
+      evaluation as any, {} as any, usage as any, {} as any, questionPresentation as any,
+    );
+    await expect(lifecycle.endInterview('iv-1', { user: { userId: 'user-1' } })).resolves.toEqual({
+      report: { id: 'report-1', currentEvaluationRunId: 'run-1' },
+      evaluationRunId: 'run-1',
+      repeated: true,
+    });
+    expect(evaluation.beginFinalEvaluation).not.toHaveBeenCalled();
+  });
+
+  it('does not fail an in-flight final run when a second end overlaps it', async () => {
+    const evaluation = {
+      beginFinalEvaluation: jest.fn().mockResolvedValue({ inFlight: true, run: { id: 'run-live' }, answers: [] }),
+      failFinalEvaluation: jest.fn(),
+    };
+    const questionPresentation = {
+      reserveEnd: jest.fn().mockResolvedValue({
+        state: 'RESERVED',
+        interview: { id: 'iv-1', userId: 'user-1', messages: [], startedAt: new Date(), endedAt: new Date() },
+      }),
+    };
+    prisma.interview.update = jest.fn().mockResolvedValue({});
+    const lifecycle = new InterviewLifecycleController(
+      {} as any, {} as any, prisma as any, {} as any, resumeRag as any,
+      evaluation as any, {} as any, usage as any, {} as any, questionPresentation as any,
+    );
+    await expect(lifecycle.endInterview('iv-1', { user: { userId: 'user-1' } })).rejects.toBeInstanceOf(ConflictException);
+    expect(evaluation.failFinalEvaluation).not.toHaveBeenCalled();
+    expect(prisma.interview.update).not.toHaveBeenCalled();
   });
 });

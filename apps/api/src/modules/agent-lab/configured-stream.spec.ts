@@ -10,7 +10,9 @@ describe('configured stream billing and terminal evidence', () => {
   });
   it('keeps usage but fails a truncated or interrupted stream without retries', async () => {
     async function* chunks() { yield { content: 'partial', usage: { promptTokens: 5, completionTokens: 1 } }; throw new Error('disconnect'); }
-    expect(await collectConfiguredStream(chunks(), identity, async () => {})).toMatchObject({ content: 'partial', finishReason: 'error', usage: { promptTokens: 5, completionTokens: 1 } });
+    const interrupted = await collectConfiguredStream(chunks(), identity, async () => {});
+    expect(interrupted).toMatchObject({ content: 'partial', finishReason: 'error', usage: { promptTokens: 5, completionTokens: 1 } });
+    expect(interrupted.checkpointError).toBeUndefined();
   });
   it('does not mistake EOF without finish evidence for success', async () => {
     async function* chunks() { yield { content: 'partial' }; }
@@ -18,6 +20,9 @@ describe('configured stream billing and terminal evidence', () => {
   });
   it('preserves billing evidence if checkpoint persistence fails', async () => {
     async function* chunks() { yield { content: 'partial', usage: { promptTokens: 5, completionTokens: 1 }, finishReason: 'stop' as const }; }
-    expect(await collectConfiguredStream(chunks(), identity, async () => { throw new Error('storage'); })).toMatchObject({ finishReason: 'error', usage: { promptTokens: 5, completionTokens: 1 } });
+    const storage = new Error('storage');
+    const failed = await collectConfiguredStream(chunks(), identity, async () => { throw storage; });
+    expect(failed).toMatchObject({ finishReason: 'error', usage: { promptTokens: 5, completionTokens: 1 } });
+    expect(failed.checkpointError).toBe(storage);
   });
 });
