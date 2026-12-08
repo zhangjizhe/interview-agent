@@ -380,4 +380,25 @@ describe('AgentLabService', () => {
     expect(prisma.labOperationLog.findMany).not.toHaveBeenCalled();
     expect(JSON.stringify(prisma.labOperationLog.create.mock.calls)).not.toContain('candidate answer copied here');
   });
+
+  it.each([
+    ['AGENT_VERSION_PUBLISH', 'AGENT_VERSION'],
+    ['EVALUATION_CANCEL', 'EVALUATION_RUN'],
+    ['TEAM_SESSION_START', 'TEAM_SESSION'],
+    ['TEAM_SESSION_TURN', 'TEAM_SESSION'],
+  ])('accepts critical-path operation log filter %s / %s', async (action, objectType) => {
+    const service = new AgentLabService(prisma as any);
+    prisma.labOperationLog.findMany.mockResolvedValue([]);
+    prisma.labOperationLog.count.mockResolvedValue(0);
+
+    await service.operationLogs({ action, objectType, outcome: 'SUCCEEDED' });
+
+    expect(prisma.labOperationLog.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        action,
+        objectType,
+        outcome: 'SUCCEEDED',
+      }),
+    }));
+  });
 });

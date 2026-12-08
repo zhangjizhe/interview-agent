@@ -22,6 +22,7 @@ import {
 } from './agent-team.contract';
 import { OtelGenAiTracer } from './otel-genai.tracer';
 import { CreditsService } from './credits.service';
+import { LabOperationRecorder, recordLabOperationWithFallback } from './lab-operation-recorder.service';
 
 export interface TeamHistoryEntry {
   seq: number;
@@ -63,6 +64,7 @@ export class AgentTeamRuntimeService {
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly tracer?: OtelGenAiTracer,
     @Optional() private readonly credits?: CreditsService,
+    @Optional() private readonly operationRecorder?: LabOperationRecorder,
   ) {}
 
   private orgId() {
@@ -133,63 +135,90 @@ export class AgentTeamRuntimeService {
     },
     sink?: TeamEventSink,
   ) {
-    const initialInput = String(params.initialInput || '').trim();
-    if (!initialInput || initialInput.length > 10000) {
-      throw new BadRequestException('初始输入须为 1 至 10000 字符');
-    }
-    const { agent, version, definition, roleVersions } = await this.loadTeamVersion(
-      userId,
-      params.agentId,
-      params.agentVersionId,
-    );
+    let createdSessionId: string | undefined;
+    try {
+      const initialInput = String(params.initialInput || '').trim();
+      if (!initialInput || initialInput.length > 10000) {
+        throw new BadRequestException('初始输入须为 1 至 10000 字符');
+      }
+      const { agent, version, definition, roleVersions } = await this.loadTeamVersion(
+        userId,
+        params.agentId,
+        params.agentVersionId,
+      );
 
-    const mergedState: Record<string, unknown> = {
-      ...definition.initialState,
-      ...(params.initialState || {}),
-      turnCount: 0,
-    };
-
-    const initialHistory: TeamHistoryEntry[] = [
-      {
-        seq: 1,
-        kind: 'user',
-        content: initialInput,
-        createdAt: new Date().toISOString(),
-      },
-    ];
-
-    const session = await this.prisma.agentTeamSession.create({
-      data: {
-        organizationId: this.orgId(),
-        workspaceId: agent.workspaceId,
-        agentId: agent.id,
-        agentVersionId: version.id,
-        externalSessionId: params.externalSessionId || null,
-        createdByUserId: userId,
-        status: 'ACTIVE',
-        currentRoleId: definition.entryRoleId,
-        state: mergedState as any,
-        history: initialHistory as any,
-        checkpointSeq: 1,
+      const mergedState: Record<string, unknown> = {
+        ...definition.initialState,
+        ...(params.initialState || {}),
         turnCount: 0,
-        maxTurns: definition.maxTurns,
-      },
-    });
+      };
 
-    await this.publishEvent(
-      session.id,
-      {
-        seq: 1,
-        type: 'session.started',
-        roleId: definition.entryRoleId,
-        state: mergedState,
-        status: 'ACTIVE',
-        timestamp: new Date().toISOString(),
-      },
-      sink,
-    );
+      const initialHistory: TeamHistoryEntry[] = [
+        {
+          seq: 1,
+          kind: 'user',
+          content: initialInput,
+          createdAt: new Date().toISOString(),
+        },
+      ];
 
-    return this.advanceUntilPauseOrEnd(userId, session.id, definition, roleVersions, initialInput, sink);
+      const session = await this.prisma.agentTeamSession.create({
+        data: {
+          organizationId: this.orgId(),
+          workspaceId: agent.workspaceId,
+          agentId: agent.id,
+          agentVersionId: version.id,
+          externalSessionId: params.externalSessionId || null,
+          createdByUserId: userId,
+          status: 'ACTIVE',
+          currentRoleId: definition.entryRoleId,
+          state: mergedState as any,
+          history: initialHistory as any,
+          checkpointSeq: 1,
+          turnCount: 0,
+          maxTurns: definition.maxTurns,
+        },
+      });
+      createdSessionId = session.id;
+
+      await this.publishEvent(
+        session.id,
+        {
+          seq: 1,
+          type: 'session.started',
+          roleId: definition.entryRoleId,
+          state: mergedState,
+          status: 'ACTIVE',
+          timestamp: new Date().toISOString(),
+        },
+        sink,
+      );
+
+      const result = await this.advanceUntilPauseOrEnd(userId, session.id, definition, roleVersions, initialInput, sink);
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'TEAM_SESSION_START',
+        'TEAM_SESSION',
+        session.id,
+        'new-team-session',
+        'SUCCEEDED',
+      );
+      return result;
+    } catch (error) {
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'TEAM_SESSION_START',
+        'TEAM_SESSION',
+        createdSessionId ?? params.agentId,
+        'new-team-session',
+        'REJECTED',
+      );
+      throw error;
+    }
   }
 
   async submitTurn(
@@ -198,72 +227,107 @@ export class AgentTeamRuntimeService {
     userMessage: string,
     sink?: TeamEventSink,
   ) {
-    const content = String(userMessage || '').trim();
-    if (!content || content.length > 10000) {
-      throw new BadRequestException('用户输入须为 1 至 10000 字符');
-    }
-    const session = await this.prisma.agentTeamSession.findFirst({
-      where: { id: sessionId, organizationId: this.orgId(), createdByUserId: userId },
-    });
-    if (!session) throw new NotFoundException('会话不存在或无权访问');
-    if (session.status !== 'WAITING_INPUT') {
-      throw new ConflictException(`当前会话状态为 ${session.status}，无法提交新一轮输入`);
-    }
+    try {
+      const content = String(userMessage || '').trim();
+      if (!content || content.length > 10000) {
+        throw new BadRequestException('用户输入须为 1 至 10000 字符');
+      }
+      const session = await this.prisma.agentTeamSession.findFirst({
+        where: { id: sessionId, organizationId: this.orgId(), createdByUserId: userId },
+      });
+      if (!session) throw new NotFoundException('会话不存在或无权访问');
+      if (session.status !== 'WAITING_INPUT') {
+        throw new ConflictException(`当前会话状态为 ${session.status}，无法提交新一轮输入`);
+      }
 
-    const { definition, roleVersions } = await this.loadTeamVersion(
-      userId,
-      session.agentId,
-      session.agentVersionId,
-    );
+      const { definition, roleVersions } = await this.loadTeamVersion(
+        userId,
+        session.agentId,
+        session.agentVersionId,
+      );
 
-    const state = { ...((session.state as Record<string, unknown>) || {}) };
-    const history = Array.isArray(session.history) ? ([...session.history] as unknown as TeamHistoryEntry[]) : [];
-    const nextSeq = session.checkpointSeq + 1;
-    history.push({
-      seq: nextSeq,
-      kind: 'user',
-      content,
-      createdAt: new Date().toISOString(),
-    });
+      const state = { ...((session.state as Record<string, unknown>) || {}) };
+      const history = Array.isArray(session.history) ? ([...session.history] as unknown as TeamHistoryEntry[]) : [];
+      const nextSeq = session.checkpointSeq + 1;
+      history.push({
+        seq: nextSeq,
+        kind: 'user',
+        content,
+        createdAt: new Date().toISOString(),
+      });
 
-    // Determine next role after the paused role using transitions
-    const pausedRoleId = session.currentRoleId || definition.entryRoleId;
-    const transition = resolveNextTransition(definition, pausedRoleId, state);
-    if (!transition || transition.toRoleId === TEAM_END_TARGET) {
-      const completed = await this.prisma.agentTeamSession.update({
+      // Determine next role after the paused role using transitions
+      const pausedRoleId = session.currentRoleId || definition.entryRoleId;
+      const transition = resolveNextTransition(definition, pausedRoleId, state);
+      if (!transition || transition.toRoleId === TEAM_END_TARGET) {
+        const completed = await this.prisma.agentTeamSession.update({
+          where: { id: session.id },
+          data: {
+            status: 'COMPLETED',
+            history: history as any,
+            checkpointSeq: nextSeq,
+            completedAt: new Date(),
+          },
+        });
+        await this.publishEvent(
+          session.id,
+          { seq: nextSeq, type: 'done', state, status: 'COMPLETED', timestamp: new Date().toISOString() },
+          sink,
+        );
+        await recordLabOperationWithFallback(
+          this.operationRecorder,
+          this.prisma,
+          userId,
+          'TEAM_SESSION_TURN',
+          'TEAM_SESSION',
+          session.id,
+          'unknown-team-session',
+          'SUCCEEDED',
+        );
+        return completed;
+      }
+
+      const nextState = applyStateUpdates(state, transition.stateUpdates);
+      const nextTurnCount = session.turnCount + 1;
+      nextState.turnCount = nextTurnCount;
+
+      await this.prisma.agentTeamSession.update({
         where: { id: session.id },
         data: {
-          status: 'COMPLETED',
+          status: 'ACTIVE',
+          currentRoleId: transition.toRoleId,
+          state: nextState as any,
           history: history as any,
           checkpointSeq: nextSeq,
-          completedAt: new Date(),
+          turnCount: nextTurnCount,
         },
       });
-      await this.publishEvent(
+
+      const result = await this.advanceUntilPauseOrEnd(userId, session.id, definition, roleVersions, content, sink);
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'TEAM_SESSION_TURN',
+        'TEAM_SESSION',
         session.id,
-        { seq: nextSeq, type: 'done', state, status: 'COMPLETED', timestamp: new Date().toISOString() },
-        sink,
+        'unknown-team-session',
+        'SUCCEEDED',
       );
-      return completed;
+      return result;
+    } catch (error) {
+      await recordLabOperationWithFallback(
+        this.operationRecorder,
+        this.prisma,
+        userId,
+        'TEAM_SESSION_TURN',
+        'TEAM_SESSION',
+        sessionId,
+        'unknown-team-session',
+        'REJECTED',
+      );
+      throw error;
     }
-
-    const nextState = applyStateUpdates(state, transition.stateUpdates);
-    const nextTurnCount = session.turnCount + 1;
-    nextState.turnCount = nextTurnCount;
-
-    await this.prisma.agentTeamSession.update({
-      where: { id: session.id },
-      data: {
-        status: 'ACTIVE',
-        currentRoleId: transition.toRoleId,
-        state: nextState as any,
-        history: history as any,
-        checkpointSeq: nextSeq,
-        turnCount: nextTurnCount,
-      },
-    });
-
-    return this.advanceUntilPauseOrEnd(userId, session.id, definition, roleVersions, content, sink);
   }
 
   async getSession(userId: string, sessionId: string) {
