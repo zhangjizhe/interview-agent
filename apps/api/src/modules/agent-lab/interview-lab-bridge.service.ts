@@ -66,19 +66,72 @@ export class InterviewLabBridgeService {
     const application = await this.applications.bootstrapInterviewApplication(userId);
     const requestedAdapterId = requestedApplicationAdapterId(application.config);
     this.applicationAdapters.resolve(requestedAdapterId);
-    const currentVersion = application.agent.currentVersion;
-    // Copy published primitives synchronously before the next await so a concurrent
-    // publication cannot mutate the version attributed to this session.
-    const publishedSnapshot = currentVersion && currentVersion.status === 'PUBLISHED' ? {
-      id: currentVersion.id,
-      version: currentVersion.version,
-      status: 'PUBLISHED' as const,
-      systemPrompt: currentVersion.systemPrompt,
-      fingerprints: versionFingerprints(currentVersion),
-    } : null;
-    if (!publishedSnapshot) {
-      if (options.requirePublished === false) return null;
-      throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
+
+    const earliestAppRun = await this.prisma.applicationRun?.findFirst?.({
+      where: { externalSessionId: interviewId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        runId: true,
+        run: {
+          select: {
+            agentVersionId: true,
+          },
+        },
+      },
+    });
+
+    let targetVersion: {
+      id: string;
+      version: string;
+      status: 'PUBLISHED';
+      systemPrompt: string;
+      fingerprints: ReturnType<typeof versionFingerprints>;
+    } | null = null;
+
+    if (earliestAppRun) {
+      const historicalVersionId = earliestAppRun.run?.agentVersionId;
+      if (!historicalVersionId) {
+        throw new ConflictException('Interview 历史回合缺少可用 AgentVersion，无法回填会话快照');
+      }
+      const historicalVersion = await this.prisma.agentVersion?.findFirst?.({
+        where: { id: historicalVersionId, agentId: application.agentId },
+        select: {
+          id: true,
+          version: true,
+          status: true,
+          systemPrompt: true,
+          runtimeConfig: true,
+          modelConfig: true,
+          toolBindings: true,
+          knowledgeBindings: true,
+          memoryBindings: true,
+        },
+      });
+      if (!historicalVersion || historicalVersion.status !== 'PUBLISHED') {
+        throw new ConflictException('Interview 历史回合绑定的 AgentVersion 不可用，无法回填会话快照');
+      }
+      targetVersion = {
+        id: historicalVersion.id,
+        version: historicalVersion.version,
+        status: 'PUBLISHED',
+        systemPrompt: historicalVersion.systemPrompt,
+        fingerprints: versionFingerprints(historicalVersion),
+      };
+    } else {
+      const currentVersion = application.agent.currentVersion;
+      // Copy published primitives synchronously before the next await so a concurrent
+      // publication cannot mutate the version attributed to this session.
+      targetVersion = currentVersion && currentVersion.status === 'PUBLISHED' ? {
+        id: currentVersion.id,
+        version: currentVersion.version,
+        status: 'PUBLISHED' as const,
+        systemPrompt: currentVersion.systemPrompt,
+        fingerprints: versionFingerprints(currentVersion),
+      } : null;
+      if (!targetVersion) {
+        if (options.requirePublished === false) return null;
+        throw new ConflictException('Interview Lab 需要已发布的 Agent 版本快照');
+      }
     }
 
     try {
@@ -87,11 +140,11 @@ export class InterviewLabBridgeService {
           interviewId,
           applicationId: application.id,
           agentId: application.agentId,
-          agentVersionId: publishedSnapshot.id,
-          version: publishedSnapshot.version,
+          agentVersionId: targetVersion.id,
+          version: targetVersion.version,
           adapterId: requestedAdapterId,
-          systemPrompt: publishedSnapshot.systemPrompt,
-          fingerprints: publishedSnapshot.fingerprints as any,
+          systemPrompt: targetVersion.systemPrompt,
+          fingerprints: targetVersion.fingerprints as any,
         },
       });
     } catch (error) {

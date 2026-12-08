@@ -16,7 +16,13 @@ describe('InterviewLabBridgeService', () => {
   function makePrisma() {
     const snapshots = new Map<string, any>();
     return {
-      applicationRun: { create: jest.fn().mockResolvedValue({ id: 'link-1' }) },
+      applicationRun: {
+        create: jest.fn().mockResolvedValue({ id: 'link-1' }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      agentVersion: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       interviewSessionSnapshot: {
         findFirst: jest.fn(async ({ where }: any) => snapshots.get(where.interviewId) ?? null),
         create: jest.fn(async ({ data }: any) => {
@@ -184,5 +190,49 @@ describe('InterviewLabBridgeService', () => {
 
     const result = await f.service.bindSessionSnapshot('user-a', 'interview-1');
     expect(result).toBe(existing);
+  });
+
+  it('backfills a legacy interview from its earliest ApplicationRun version instead of current published v2', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-1',
+      run: { agentVersionId: 'version-1' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce({
+      id: 'version-1',
+      version: '1.0.0',
+      status: 'PUBLISHED',
+      systemPrompt: 'Legacy policy v1',
+      runtimeConfig: { adapter: 'interview-multi-agent' },
+      modelConfig: null,
+      toolBindings: null,
+      knowledgeBindings: null,
+      memoryBindings: null,
+    });
+
+    const bound = await f.service.bindSessionSnapshot('user-a', 'interview-legacy');
+    expect(f.prisma.applicationRun.findFirst).toHaveBeenCalledWith({
+      where: { externalSessionId: 'interview-legacy' },
+      orderBy: { createdAt: 'asc' },
+      select: { runId: true, run: { select: { agentVersionId: true } } },
+    });
+    expect(bound).toMatchObject({
+      interviewId: 'interview-legacy',
+      agentVersionId: 'version-1',
+      version: '1.0.0',
+      systemPrompt: 'Legacy policy v1',
+    });
+  });
+
+  it('fails with ConflictException instead of binding current when historical ApplicationRun version is missing', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-1',
+      run: { agentVersionId: 'version-missing' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce(null);
+
+    await expect(f.service.bindSessionSnapshot('user-a', 'interview-legacy')).rejects.toThrow('回填会话快照');
+    expect(f.prisma.interviewSessionSnapshot.create).not.toHaveBeenCalled();
   });
 });

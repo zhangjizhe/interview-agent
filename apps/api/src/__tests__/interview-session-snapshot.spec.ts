@@ -76,13 +76,25 @@ function createScopedStore() {
     if (model === 'agent' && include?.currentVersion) {
       base.currentVersion = tables.agentVersion.find(v => v.id === row.currentVersionId && v.organizationId === row.organizationId) ?? null;
     }
+    if (model === 'applicationRun' && (include?.run || select?.run)) {
+      const runRow = tables.run.find(r => r.id === row.runId && r.organizationId === row.organizationId) ?? null;
+      const runSelect = include?.run?.select ?? select?.run?.select;
+      base.run = runRow && runSelect
+        ? Object.fromEntries(Object.keys(runSelect).filter(k => runSelect[k]).map(k => [k, runRow[k]]))
+        : runRow;
+    }
     return base;
   };
 
   const modelProxy = (modelName: string, table: Row[]) => ({
     findFirst: jest.fn(async (args: any = {}) => {
       const scoped = scopeQuery(modelName, 'findFirst', args);
-      const found = table.find(row => matchWhere(row, scoped.where)) ?? null;
+      let matches = table.filter(row => matchWhere(row, scoped.where));
+      if (scoped.orderBy?.createdAt) {
+        const dir = scoped.orderBy.createdAt === 'desc' ? -1 : 1;
+        matches = [...matches].sort((a, b) => (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir);
+      }
+      const found = matches[0] ?? null;
       return attachRelations(modelName.charAt(0).toLowerCase() + modelName.slice(1), found, scoped.include, scoped.select);
     }),
     findUnique: jest.fn(async (args: any = {}) => {
@@ -393,5 +405,57 @@ describe('Interview session-level version snapshot (real entrypoints)', () => {
     });
     expect(crossTurn.status).toBe(404);
     expect(prisma.tables.interviewSessionSnapshot.find(s => s.interviewId === session1Id)?.agentVersionId).toBe('ver-a-1');
+  });
+
+  it('backfills a legacy interview without a snapshot from its earliest ApplicationRun version on first post-migration turn', async () => {
+    const { appRow } = seedTenantVersion('org-a', 'user-a', { id: 'ver-a-1', version: '1.0.0', systemPrompt: 'Policy v1' });
+    // Publish v2 so currentVersion is now v2
+    seedTenantVersion('org-a', 'user-a', { id: 'ver-a-2', version: '2.0.0', systemPrompt: 'Policy v2' });
+
+    const legacyId = 'interview-legacy-1';
+    prisma.tables.interview.push({
+      id: legacyId,
+      organizationId: 'org-a',
+      userId: 'user-a',
+      position: 'Backend',
+      level: 'P6',
+      status: 'IN_PROGRESS',
+      startedAt: new Date('2026-12-01T00:00:00.000Z'),
+    });
+    prisma.tables.run.push({
+      id: 'run-legacy-1',
+      organizationId: 'org-a',
+      agentId: appRow.agentId,
+      agentVersionId: 'ver-a-1',
+      externalRunId: legacyId,
+      status: 'COMPLETED',
+    });
+    prisma.tables.applicationRun.push({
+      id: 'app-run-legacy-1',
+      organizationId: 'org-a',
+      applicationId: appRow.id,
+      runId: 'run-legacy-1',
+      externalSessionId: legacyId,
+      createdAt: new Date('2026-12-01T00:00:01.000Z'),
+    });
+
+    const turn = await api(`/interview/${legacyId}/message`, {
+      method: 'POST',
+      body: { content: 'Post-migration turn', clientMessageId: 'client-msg-legacy-1', operation: 'ANSWER', presentationId: 'pres-1' },
+      user: 'user-a',
+      org: 'org-a',
+    });
+    expect(turn.text).toContain('data: [DONE]');
+    expect(agent.processMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: legacyId, approvedAgentPolicy: 'Policy v1' }),
+      'Post-migration turn',
+    );
+
+    const detail = await api(`/interview/${legacyId}`, { user: 'user-a', org: 'org-a' });
+    expect(detail.status).toBe(200);
+    expect(detail.json().sessionSnapshot).toMatchObject({
+      agentVersionId: 'ver-a-1',
+      version: '1.0.0',
+    });
   });
 });
