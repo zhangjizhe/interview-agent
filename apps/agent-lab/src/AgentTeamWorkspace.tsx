@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { api } from './api';
+import {
+  extractTeamSessionError,
+  requireTeamEventsReceipt,
+  requireTeamSessionReceipt,
+  type TeamSessionSnapshot,
+  type TeamStreamEventItem,
+} from './team-session-receipt';
 import './agent-team.css';
+
+export { requireTeamSessionReceipt, requireTeamEventsReceipt };
 
 export interface TeamRoleDraft {
   id: string;
@@ -19,25 +28,6 @@ export interface TeamTransitionDraft {
   value: string;
   stateDelta: string;
   toRoleId: string;
-}
-
-interface TeamSessionSnapshot {
-  id: string;
-  status: string;
-  currentRoleId: string | null;
-  checkpointSeq: number;
-  turnCount: number;
-  maxTurns: number;
-  state: Record<string, unknown>;
-  history: Array<{
-    seq: number;
-    kind: 'user' | 'role';
-    roleId?: string;
-    roleLabel?: string;
-    content: string;
-    guardrailFallback?: boolean;
-    createdAt: string;
-  }>;
 }
 
 const DEFAULT_ROLES: TeamRoleDraft[] = [
@@ -92,7 +82,7 @@ export function AgentTeamWorkspace() {
   const [afterSeq, setAfterSeq] = useState('0');
 
   const [session, setSession] = useState<TeamSessionSnapshot | null>(null);
-  const [events, setEvents] = useState<Array<{ seq: number; type: string; roleLabel?: string; text?: string; error?: string }>>([]);
+  const [events, setEvents] = useState<TeamStreamEventItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -201,18 +191,26 @@ export function AgentTeamWorkspace() {
       } catch {
         throw new Error('初始共享状态 JSON 格式无效');
       }
-      const created = (await api('/agent-lab/team-sessions', {
+      const raw = await api('/agent-lab/team-sessions', {
         method: 'POST',
         body: JSON.stringify({
           agentId: targetAgentId.trim(),
           initialInput: initialInput.trim(),
           initialState,
         }),
-      })) as TeamSessionSnapshot;
+      });
+      const created = requireTeamSessionReceipt(raw);
       setSession(created);
       setSessionIdInput(created.id);
       setAfterSeq(String(created.checkpointSeq));
-      setNotice(`会话 ${created.id} 已启动，当前状态：${created.status}（检查点 #${created.checkpointSeq}）`);
+      if (created.status === 'FAILED') {
+        const errDetail = extractTeamSessionError(created);
+        setNotice(
+          `会话 ${created.id} 执行失败（FAILED，检查点 #${created.checkpointSeq}）${errDetail ? `：${errDetail}` : ''}。请使用 Restore 恢复检查点查看状态，或按状态重试 turn。`,
+        );
+      } else {
+        setNotice(`会话 ${created.id} 已启动，当前状态：${created.status}（检查点 #${created.checkpointSeq}）`);
+      }
     } catch (err: any) {
       setNotice(err?.message || '启动多角色会话失败');
     } finally {
@@ -226,14 +224,22 @@ export function AgentTeamWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
-      const updated = (await api(`/agent-lab/team-sessions/${encodeURIComponent(sid)}/turns`, {
+      const raw = await api(`/agent-lab/team-sessions/${encodeURIComponent(sid)}/turns`, {
         method: 'POST',
         body: JSON.stringify({ message: turnMessage.trim() }),
-      })) as TeamSessionSnapshot;
+      });
+      const updated = requireTeamSessionReceipt(raw, { expectedId: sid, requireTurnCount: true });
       setSession(updated);
-      setTurnMessage('');
       setAfterSeq(String(updated.checkpointSeq));
-      setNotice(`已从断点唤醒并推进至第 ${updated.turnCount} 轮，当前状态：${updated.status}`);
+      if (updated.status === 'FAILED') {
+        const errDetail = extractTeamSessionError(updated);
+        setNotice(
+          `第 ${updated.turnCount ?? 0} 轮执行失败（FAILED，检查点 #${updated.checkpointSeq}）${errDetail ? `：${errDetail}` : ''}。请使用 Restore 恢复检查点或按状态重试 turn。`,
+        );
+      } else {
+        setTurnMessage('');
+        setNotice(`已从断点唤醒并推进至第 ${updated.turnCount} 轮，当前状态：${updated.status}`);
+      }
     } catch (err: any) {
       setNotice(err?.message || '提交新一轮回答失败');
     } finally {
@@ -250,9 +256,20 @@ export function AgentTeamWorkspace() {
     setBusy(true);
     setNotice(null);
     try {
-      const restored = (await api(`/agent-lab/team-sessions/${encodeURIComponent(sid)}`)) as TeamSessionSnapshot;
+      const raw = await api(`/agent-lab/team-sessions/${encodeURIComponent(sid)}`);
+      const restored = requireTeamSessionReceipt(raw, { expectedId: sid });
       setSession(restored);
-      setNotice(`已从 PostgreSQL 恢复会话 ${restored.id}（检查点 #${restored.checkpointSeq}，共 ${restored.history.length} 条记录）`);
+      setSessionIdInput(restored.id);
+      setAfterSeq(String(restored.checkpointSeq));
+      if (restored.status === 'FAILED') {
+        const errDetail = extractTeamSessionError(restored);
+        setNotice(
+          `会话 ${restored.id} 处于失败态（FAILED，检查点 #${restored.checkpointSeq}）${errDetail ? `：${errDetail}` : ''}。请使用 Restore 核对检查点或按状态重试 turn。`,
+        );
+      } else {
+        const historyCount = Array.isArray(restored.history) ? restored.history.length : 0;
+        setNotice(`已从 PostgreSQL 恢复会话 ${restored.id}（检查点 #${restored.checkpointSeq}，共 ${historyCount} 条记录）`);
+      }
     } catch (err: any) {
       setNotice(err?.message || '恢复会话检查点失败');
     } finally {
@@ -270,9 +287,10 @@ export function AgentTeamWorkspace() {
     setNotice(null);
     try {
       const cursor = Math.max(0, Number(afterSeq) || 0);
-      const replayed = (await api(
+      const raw = await api(
         `/agent-lab/team-sessions/${encodeURIComponent(sid)}/events?afterSeq=${cursor}`,
-      )) as Array<{ seq: number; type: string; roleLabel?: string; text?: string; error?: string }>;
+      );
+      const replayed = requireTeamEventsReceipt(raw);
       setEvents(replayed);
       setNotice(`已从 Redis 增量补发 ${replayed.length} 条事件（Last-Event-ID > ${cursor}）`);
     } catch (err: any) {
@@ -508,8 +526,8 @@ export function AgentTeamWorkspace() {
         <div className="team-section-head">
           <h4>3. 实时会话联调 & 双层断点恢复台</h4>
           {session && (
-            <span className="team-pill is-ok">
-              会话 {session.id} · {session.status} · 轮次 {session.turnCount}/{session.maxTurns} · 检查点 #{session.checkpointSeq}
+            <span className={`team-pill ${session.status === 'FAILED' ? 'is-warn' : 'is-ok'}`}>
+              会话 {session.id} · {session.status} · 轮次 {session.turnCount ?? 0}/{session.maxTurns ?? '-'} · 检查点 #{session.checkpointSeq}
             </span>
           )}
         </div>
@@ -580,12 +598,12 @@ export function AgentTeamWorkspace() {
               {session ? '实时共享状态板（已同步本地 PostgreSQL）' : 'agent-team-v1 实时配置预览'}
             </strong>
             <pre className="team-state-pre">
-              {JSON.stringify(session ? session.state : buildRuntimeConfigPreview(), null, 2)}
+              {JSON.stringify(session ? (session.state ?? {}) : buildRuntimeConfigPreview(), null, 2)}
             </pre>
 
-            {(session?.history?.length || events.length) > 0 && (
+            {((Array.isArray(session?.history) ? session.history.length : 0) + events.length) > 0 && (
               <div className="team-event-feed">
-                {(session?.history || []).map((entry) => (
+                {(Array.isArray(session?.history) ? session.history : []).map((entry) => (
                   <div key={`h-${entry.seq}`} className="team-event-item">
                     <header>
                       <span>#{entry.seq} · {entry.kind === 'user' ? '候选人' : entry.roleLabel || entry.roleId}</span>

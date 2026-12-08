@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AgentTeamWorkspace } from '../../agent-lab/src/AgentTeamWorkspace';
+import {
+  requireTeamSessionReceipt,
+  requireTeamEventsReceipt,
+  TEAM_RECEIPT_UNCONFIRMED_MSG,
+} from '../../agent-lab/src/team-session-receipt';
 import { CommercialOpsPanel } from '../../agent-lab/src/CommercialOpsPanel';
 
 const apiMock = vi.fn();
@@ -122,5 +127,139 @@ describe('AgentTeamWorkspace & CommercialOpsPanel (90-point UI)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Redis 补发帧内容/)).toBeTruthy();
     });
+  });
+
+  it('rejects start receipt when id is missing or status is invalid without showing 已启动', async () => {
+    apiMock
+      .mockResolvedValueOnce({
+        status: 'WAITING_INPUT',
+        checkpointSeq: 1,
+      })
+      .mockResolvedValueOnce({
+        id: 'sess-bad-status',
+        status: 'UNKNOWN_STATUS',
+        checkpointSeq: 1,
+      });
+
+    render(<AgentTeamWorkspace />);
+    fireEvent.change(screen.getByPlaceholderText('输入已配置 agent-team-v1 的 Agent ID'), {
+      target: { value: 'agent-team-demo' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '启动 Team 会话' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(TEAM_RECEIPT_UNCONFIRMED_MSG);
+    });
+    expect(screen.getByRole('status').textContent).not.toContain('已启动');
+    expect(screen.queryByText(/会话 .* · 检查点/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '启动 Team 会话' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain(TEAM_RECEIPT_UNCONFIRMED_MSG);
+    });
+    expect(screen.getByRole('status').textContent).not.toContain('已启动');
+    expect(screen.queryByText(/sess-bad-status/)).toBeNull();
+  });
+
+  it('displays failure notice with error detail and recovery hint when turn returns FAILED', async () => {
+    apiMock
+      .mockResolvedValueOnce({
+        id: 'sess-team-fail',
+        status: 'WAITING_INPUT',
+        currentRoleId: 'interviewer',
+        checkpointSeq: 2,
+        turnCount: 0,
+        maxTurns: 8,
+        state: { difficulty: 3 },
+        history: [],
+      })
+      .mockResolvedValueOnce({
+        id: 'sess-team-fail',
+        status: 'FAILED',
+        currentRoleId: 'evaluator',
+        checkpointSeq: 4,
+        turnCount: 1,
+        maxTurns: 8,
+        lastError: '模型调用超时',
+        state: { difficulty: 3 },
+        history: [],
+      });
+
+    render(<AgentTeamWorkspace />);
+    fireEvent.change(screen.getByPlaceholderText('输入已配置 agent-team-v1 的 Agent ID'), {
+      target: { value: 'agent-team-demo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '启动 Team 会话' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/会话 sess-team-fail · WAITING_INPUT/)).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/会话处于 WAITING_INPUT 时/), {
+      target: { value: '候选人回答内容' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '提交回答并推进状态机' }));
+
+    await waitFor(() => {
+      const statusText = screen.getByRole('status').textContent || '';
+      expect(statusText).toContain('FAILED');
+      expect(statusText).toContain('模型调用超时');
+      expect(statusText).toContain('Restore');
+      expect(statusText).not.toContain('已推进');
+    });
+    expect(screen.getByText(/会话 sess-team-fail · FAILED/)).toBeTruthy();
+  });
+
+  it('verifies restore checkpoint receipt and rejects malformed Redis replay frames', async () => {
+    apiMock
+      .mockResolvedValueOnce({
+        id: 'sess-restore-1',
+        status: 'WAITING_INPUT',
+        currentRoleId: 'interviewer',
+        checkpointSeq: 5,
+        turnCount: 2,
+        maxTurns: 8,
+        state: { difficulty: 4 },
+        history: [
+          { seq: 1, kind: 'user', content: 'hi', createdAt: '2026-12-07T00:00:00Z' },
+        ],
+      })
+      .mockResolvedValueOnce([
+        { seq: 'bad-seq', type: 'delta', text: 'invalid' },
+      ]);
+
+    render(<AgentTeamWorkspace />);
+    fireEvent.change(screen.getByPlaceholderText('输入 Session ID 恢复断点'), {
+      target: { value: 'sess-restore-1' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Postgres 恢复断点' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status').textContent).toContain('已从 PostgreSQL 恢复会话 sess-restore-1');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Redis 增量补帧' }));
+    await waitFor(() => {
+      const statusText = screen.getByRole('status').textContent || '';
+      expect(statusText).toContain(TEAM_RECEIPT_UNCONFIRMED_MSG);
+      expect(statusText).not.toContain('已从 Redis 增量补发');
+    });
+  });
+
+  it('validates receipt invariants in requireTeamSessionReceipt and requireTeamEventsReceipt', () => {
+    expect(() => requireTeamSessionReceipt({ id: '', status: 'RUNNING', checkpointSeq: 1 })).toThrow(
+      TEAM_RECEIPT_UNCONFIRMED_MSG,
+    );
+    expect(() => requireTeamSessionReceipt({ id: 's1', status: 'WAITING_INPUT', checkpointSeq: Number.NaN })).toThrow(
+      TEAM_RECEIPT_UNCONFIRMED_MSG,
+    );
+    expect(() =>
+      requireTeamSessionReceipt({ id: 's2', status: 'WAITING_INPUT', checkpointSeq: 1 }, { expectedId: 's1' }),
+    ).toThrow(TEAM_RECEIPT_UNCONFIRMED_MSG);
+    expect(() =>
+      requireTeamSessionReceipt({ id: 's1', status: 'WAITING_INPUT', checkpointSeq: 1 }, { requireTurnCount: true }),
+    ).toThrow(TEAM_RECEIPT_UNCONFIRMED_MSG);
+    expect(() => requireTeamEventsReceipt({ notAnArray: true })).toThrow(TEAM_RECEIPT_UNCONFIRMED_MSG);
+    expect(() => requireTeamEventsReceipt([{ seq: '1', type: 'delta' }])).toThrow(TEAM_RECEIPT_UNCONFIRMED_MSG);
   });
 });
