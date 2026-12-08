@@ -12,8 +12,9 @@
 2. **取消反馈不一致 / 失败不可感知**：`apps/agent-lab/src/ControlledEvolutionWorkspace.tsx`
    - 将 `cancelEvaluation.isPending` 纳入 `busy`，取消请求进行中禁用其它关键操作按钮。
    - 新增 `feedbackState`（`{ text: string; kind: 'status' | 'error' }`）：所有 mutation `onError` 及取消未确认结果（`!result.recorded`）渲染 `role="alert"`，其余成功反馈继续渲染 `role="status"`；既有取消/发布文案与门禁/评分逻辑未改。
-3. **聚焦单测**：`apps/web/src/components/ControlledEvolutionWorkspace.test.tsx`
-   - 补充加载态到空态转换、取消进行中禁用关键按钮及错误/未确认反馈 `role="alert"` 断言。
+3. **聚焦单测与 E2E 对齐**：
+   - `apps/web/src/components/ControlledEvolutionWorkspace.test.tsx`：补充加载态到空态转换、取消进行中禁用关键按钮及错误/未确认反馈 `role="alert"` 断言。
+   - `apps/web/e2e/lab-business-assertions-evidence.mjs`：将 400 业务断言拒绝后的反馈等待从 `role="status"` 同步为 `role="alert"`，以匹配组件错误语义。
 
 ## 本轮实际验证
 
