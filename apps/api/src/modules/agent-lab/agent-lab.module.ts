@@ -33,10 +33,15 @@ import { ApplicationAdapterRegistry } from './application-adapter';
 import { InferenceModule } from '../inference/inference.module';
 import { ControlledEvolutionController } from './controlled-evolution.controller';
 import { ControlledEvolutionService } from './controlled-evolution.service';
+import { AgentTeamController } from './agent-team.controller';
+import { AgentTeamRuntimeService } from './agent-team-runtime.service';
+import { CreditsService } from './credits.service';
+import { OtelGenAiTracer } from './otel-genai.tracer';
+import { CommercialOpsController } from './commercial-ops.controller';
 
 @Module({
   imports: [PrismaModule, AgentModule, InferenceModule, LlmModule],
-  controllers: [DataGovernanceController, AgentLabController, AgentRegistryController, AgentRuntimeController, EvaluationController, ApplicationController, ControlledEvolutionController],
+  controllers: [DataGovernanceController, AgentLabController, AgentRegistryController, AgentRuntimeController, EvaluationController, ApplicationController, ControlledEvolutionController, AgentTeamController, CommercialOpsController],
   providers: [
     DataGovernanceService,
     AgentLabService,
@@ -61,6 +66,9 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     ApplicationAdapterRegistry,
     InterviewLabBridgeService,
     ControlledEvolutionService,
+    AgentTeamRuntimeService,
+    CreditsService,
+    OtelGenAiTracer,
   ],
   exports: [
     ConfiguredRunJobsService,
@@ -77,6 +85,9 @@ import { ControlledEvolutionService } from './controlled-evolution.service';
     ApplicationService,
     InterviewLabBridgeService,
     ControlledEvolutionService,
+    AgentTeamRuntimeService,
+    CreditsService,
+    OtelGenAiTracer,
   ],
 })
 export class AgentLabModule {}

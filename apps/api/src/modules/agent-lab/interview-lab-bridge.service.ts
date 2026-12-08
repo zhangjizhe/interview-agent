@@ -24,6 +24,9 @@ export class InterviewLabBridgeService {
     const requestedAdapterId = requestedApplicationAdapterId(application.config);
     const adapter = this.applicationAdapters.resolve(requestedAdapterId);
     const currentVersion = application.agent.currentVersion;
+    const rawProvider = (currentVersion?.modelConfig as { provider?: unknown } | null)?.provider;
+    const preferredProvider: 'deepseek' | 'qwen' | undefined =
+      rawProvider === 'deepseek' || rawProvider === 'qwen' ? rawProvider : undefined;
     // Copy the published primitives before the next await. A later publication
     // must not change the policy attributed to this turn.
     const publishedSnapshot = currentVersion && currentVersion.status === 'PUBLISHED' ? {
@@ -65,6 +68,7 @@ export class InterviewLabBridgeService {
     return {
       ...run,
       approvedPolicy: command.approvedPolicy,
+      preferredProvider,
       agentVersion: command.agentVersion,
     };
   }

@@ -5,6 +5,7 @@ import { requireTenant, tenantContext } from '../organizations/tenant-context';
 import { AgentRuntimeService } from './agent-runtime.service';
 import { configuredToolCallBudget } from './knowledge-read.tool';
 import { StartConfiguredRunDto } from './dto/agent.dto';
+import { resolveAppRole, shouldRunBackgroundWorkers } from '../../common/app-role.util';
 const LEASE_MS = 90_000;
 @Injectable()
 export class ConfiguredRunJobsService implements OnModuleInit, OnModuleDestroy {
@@ -17,6 +18,10 @@ export class ConfiguredRunJobsService implements OnModuleInit, OnModuleDestroy {
   private logger = new Logger(ConfiguredRunJobsService.name);
   constructor(private prisma: PrismaService, private runtime: AgentRuntimeService) {}
   onModuleInit() {
+    if (!shouldRunBackgroundWorkers()) {
+      this.logger.log(`ConfiguredRunJobsService polling disabled (APP_ROLE=${resolveAppRole()})`);
+      return;
+    }
     this.timer = setInterval(() => { this.tick().catch(() => this.logger.warn({ event: 'configured_queue_unavailable' })); }, 2000);
     this.timer.unref();
   }
