@@ -59,7 +59,7 @@ export async function verifyBusinessAssertions(page, context, origin) {
   const rejectedReceipt = page.waitForResponse(response => response.url().endsWith(`/datasets/${dataset.id}/cases`) && response.request().method() === 'POST');
   await page.getByRole('button', { name: '添加 Case 到当前 Dataset', exact: true }).click();
   assert.equal((await rejectedReceipt).status(), 400);
-  await page.getByRole('status').filter({ hasText: '业务断言无效' }).waitFor();
+  await page.getByRole('alert').filter({ hasText: '业务断言无效' }).waitFor();
   await page.getByRole('button', { name: '恢复业务断言范例', exact: true }).click();
   const savedReceipt = page.waitForResponse(response => response.url().endsWith(`/datasets/${dataset.id}/cases`) && response.request().method() === 'POST');
   await page.getByRole('button', { name: '添加 Case 到当前 Dataset', exact: true }).click();

@@ -103,7 +103,8 @@ export function ControlledEvolutionWorkspace() {
   const [evaluatorId, setEvaluatorId] = useState('');
   const [comparison, setComparison] = useState<any>(null);
   const [firstReleaseGate, setFirstReleaseGate] = useState<any>(null);
-  const [feedback, setFeedback] = useState('');
+  const [feedbackState, setFeedbackState] = useState<{ text: string; kind: 'status' | 'error' }>({ text: '', kind: 'status' });
+  const setFeedback = (text: string, kind: 'status' | 'error' = 'status') => setFeedbackState({ text, kind });
   const [datasetKey, setDatasetKey] = useState('interview-regression');
   const [datasetName, setDatasetName] = useState('Interview 回归集');
   const [evaluatorKey, setEvaluatorKey] = useState('interview-business-contract');
@@ -201,7 +202,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback('Interview Agent 已注册。');
       await refresh();
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const createDataset = useMutation({
     mutationFn: () => api('/agent-lab/datasets', {
@@ -213,7 +214,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback('Dataset 已创建，请添加至少一个评测 Case。');
       await queryClient.invalidateQueries({ queryKey: ['registry-datasets'] });
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const bootstrapReleaseDataset = useMutation({
     mutationFn: () => api('/agent-lab/datasets/bootstrap/interview-release-v1', { method: 'POST' }),
@@ -227,7 +228,7 @@ export function ControlledEvolutionWorkspace() {
         queryClient.invalidateQueries({ queryKey: ['registry-dataset', result.dataset.id] }),
       ]);
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const createEvaluator = useMutation({
     mutationFn: () => api('/agent-lab/evaluators', {
@@ -244,7 +245,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback('Evaluator 已创建。');
       await queryClient.invalidateQueries({ queryKey: ['registry-evaluators'] });
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const addCase = useMutation({
     mutationFn: () => api(`/agent-lab/datasets/${datasetId}/cases`, {
@@ -269,7 +270,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback('评测 Case 已加入 Dataset。');
       await Promise.all([queryClient.invalidateQueries({ queryKey: ['registry-datasets'] }), queryClient.invalidateQueries({ queryKey: ['registry-dataset', datasetId] })]);
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const freezeDataset = useMutation({
     mutationFn: () => api(`/agent-lab/datasets/${datasetId}/freeze`, { method: 'POST' }),
@@ -277,7 +278,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback(`Dataset 已冻结，指纹 ${result.contentHash}。`);
       await queryClient.invalidateQueries({ queryKey: ['registry-datasets'] });
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const approveDataset = useMutation({
     mutationFn: () => api(`/agent-lab/datasets/${datasetId}/review`, { method: 'POST' }),
@@ -288,7 +289,7 @@ export function ControlledEvolutionWorkspace() {
         queryClient.invalidateQueries({ queryKey: ['registry-dataset', datasetId] }),
       ]);
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const generate = useMutation({
     mutationFn: () => api(`/agent-lab/agents/${activeAgentId}/evolution/candidates`, {
@@ -301,7 +302,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback(`已生成草稿 ${result.candidate.version}，尚未发布。`);
       await refresh();
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const runEvaluation = useMutation({
     mutationFn: async (versionId: string) => {
@@ -319,7 +320,7 @@ export function ControlledEvolutionWorkspace() {
       setFeedback(`任务 ${result.id} 已${result.reused ? '复用' : '提交'}；状态 ${result.status}，可在任务列表查看真实进度。`);
       await refresh();
     },
-    onError: async (error: Error) => { setFeedback(error.message); setComparison(null); await refresh(); },
+    onError: async (error: Error) => { setFeedback(error.message, 'error'); setComparison(null); await refresh(); },
   });
   const compare = useMutation({
     mutationFn: async () => {
@@ -330,7 +331,7 @@ export function ControlledEvolutionWorkspace() {
     },
     onMutate: () => setComparison(null),
     onSuccess: (result) => { setComparison(result); setFeedback(`对比完成：${result.releaseRecommendation}。`); },
-    onError: (error: Error) => { setFeedback(error.message); setComparison(null); },
+    onError: (error: Error) => { setFeedback(error.message, 'error'); setComparison(null); },
   });
   const cancelEvaluation = useMutation({
     mutationFn: async (id: string) => {
@@ -354,10 +355,11 @@ export function ControlledEvolutionWorkspace() {
         result.recorded
           ? '取消已受理；在途调用可能仍产生费用，等待样本边界结算。'
           : `评测任务已结束（${result.status}），请核验最终状态；本次未确认取消请求。`,
+        result.recorded ? 'status' : 'error',
       );
       await refresh();
     },
-    onError: (error: Error) => setFeedback(error.message),
+    onError: (error: Error) => setFeedback(error.message, 'error'),
   });
   const checkFirstRelease = useMutation({
     mutationFn: async () => {
@@ -367,7 +369,7 @@ export function ControlledEvolutionWorkspace() {
     },
     onMutate: () => setFirstReleaseGate(null),
     onSuccess: result => { setFirstReleaseGate(result); setFeedback(`首次发布门禁：${result.gate.outcome.reason}`); },
-    onError: (error: Error) => { setFirstReleaseGate(null); setFeedback(error.message); },
+    onError: (error: Error) => { setFirstReleaseGate(null); setFeedback(error.message, 'error'); },
   });
   const publish = useMutation({
     mutationFn: async () => {
@@ -414,13 +416,13 @@ export function ControlledEvolutionWorkspace() {
       setComparison(null);
       await refresh();
     },
-    onError: (error: Error) => { setFeedback(error.message); setFirstReleaseGate(null); setComparison(null); },
+    onError: (error: Error) => { setFeedback(error.message, 'error'); setFirstReleaseGate(null); setComparison(null); },
   });
 
   const activeEvaluation = evaluations.data?.some(item => item.status === 'PENDING' || item.status === 'RUNNING');
   useEffect(() => { setComparison(null); setFirstReleaseGate(null); }, [activeAgentId, candidateVersionId, datasetId, evaluatorId, repeatCount, maxEstimatedCostCny, selectedAgent?.currentVersion?.id, activeEvaluation]);
 
-  const busy = Boolean(activeEvaluation) || bootstrap.isPending || bootstrapReleaseDataset.isPending || createDataset.isPending || createEvaluator.isPending || addCase.isPending || freezeDataset.isPending || approveDataset.isPending || generate.isPending || runEvaluation.isPending || compare.isPending || checkFirstRelease.isPending || publish.isPending;
+  const busy = Boolean(activeEvaluation) || bootstrap.isPending || bootstrapReleaseDataset.isPending || createDataset.isPending || createEvaluator.isPending || addCase.isPending || freezeDataset.isPending || approveDataset.isPending || generate.isPending || runEvaluation.isPending || compare.isPending || cancelEvaluation.isPending || checkFirstRelease.isPending || publish.isPending;
 
   return <section className="lab-panel">
     <div className="lab-section-head">
@@ -519,8 +521,9 @@ export function ControlledEvolutionWorkspace() {
     </article>}
     <section className="evolution-jobs" aria-label="评测任务与证据">
       <div><p className="agent-eyebrow">EVALUATION EVIDENCE</p><h3>评测任务与证据</h3><p>来自当前工作区的持久化运行；确定性业务合同检查字段与必要事件；术语冒烟仅检查关键词。语义质量未评估。</p></div>
+      {(evaluations.isLoading || (agents.isLoading && !evaluations.data)) && !evaluations.isError && <p role="status">正在读取评测任务…</p>}
       {evaluations.isError && <p role="alert">评测记录暂不可用，请刷新；不会展示伪造进度。</p>}
-      {evaluations.data?.length === 0 && <p>尚无评测记录。提交有界任务后，进度与证据会在这里更新。</p>}
+      {evaluations.isSuccess && evaluations.data.length === 0 && <p>尚无评测记录。提交有界任务后，进度与证据会在这里更新。</p>}
       {evaluations.data?.slice(0, 6).map(item => {
         const samples = item.requestKey ? item.completedSamples : item.metrics?.budget?.completedSamples ?? (item.status === 'COMPLETED' ? item.metrics?.totalSamples : null);
         const total = item.metrics?.totalSamples ?? (item.metrics?.repeatCount ? item.totalCases * item.metrics.repeatCount : null);
@@ -563,6 +566,6 @@ export function ControlledEvolutionWorkspace() {
         </article>)}
       </>}
     </section>}
-    {feedback && <p role="status" className="lab-feedback">{feedback}</p>}
+    {feedbackState.text && <p role={feedbackState.kind === 'error' ? 'alert' : 'status'} className="lab-feedback">{feedbackState.text}</p>}
   </section>;
 }

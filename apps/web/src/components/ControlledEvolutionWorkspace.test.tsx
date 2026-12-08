@@ -342,7 +342,8 @@ describe('Lab evaluation evidence presentation', () => {
     mount();
     const cancelBtn = await screen.findByRole('button', { name: '取消后续样本' });
     fireEvent.click(cancelBtn);
-    await screen.findByText('取消结果未确认，请刷新评测任务状态后核验。');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('取消结果未确认，请刷新评测任务状态后核验。');
     expect(screen.queryByText(/取消已受理/)).not.toBeInTheDocument();
   });
 
@@ -357,12 +358,58 @@ describe('Lab evaluation evidence presentation', () => {
     mount();
     const cancelBtn = await screen.findByRole('button', { name: '取消后续样本' });
     fireEvent.click(cancelBtn);
-    await screen.findByText('取消已受理；在途调用可能仍产生费用，等待样本边界结算。');
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('取消已受理；在途调用可能仍产生费用，等待样本边界结算。');
 
     reply = { id: 'eval-1', status: 'COMPLETED', cancelRequestedAt: null };
     await waitFor(() => expect(screen.getByRole('button', { name: '取消后续样本' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '取消后续样本' }));
-    await screen.findByText('评测任务已结束（COMPLETED），请核验最终状态；本次未确认取消请求。');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('评测任务已结束（COMPLETED），请核验最终状态；本次未确认取消请求。');
+  });
+
+  it('shows loading status before evaluations resolve and empty state only after success', async () => {
+    let resolveEvaluations!: (value: any) => void;
+    const evaluationsPromise = new Promise(resolve => { resolveEvaluations = resolve; });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (path.endsWith('/evaluations') && !init?.method) {
+        const data = await evaluationsPromise;
+        return { ok: true, json: async () => data };
+      }
+      return original(path, init);
+    });
+    mount();
+    const loadingStatus = await screen.findByRole('status');
+    expect(loadingStatus).toHaveTextContent('正在读取评测任务…');
+    expect(screen.queryByText(/尚无评测记录/)).not.toBeInTheDocument();
+
+    resolveEvaluations([]);
+    await screen.findByText(/尚无评测记录/);
+    expect(screen.queryByText('正在读取评测任务…')).not.toBeInTheDocument();
+  });
+
+  it('disables key actions while cancelEvaluation is pending and surfaces cancel error as alert', async () => {
+    records = [{ id: 'eval-1', status: 'RUNNING', score: null, totalCases: 12, failedCases: 0, completedSamples: 1, completedCases: 0, createdAt: '2026-10-08T01:00:00Z', agentVersion: { version: '1.0.0' }, dataset: { name: 'Fixed fixture' }, evaluator: { name: 'Keywords' } }];
+    let rejectCancel!: (reason?: unknown) => void;
+    const cancelPromise = new Promise((_, reject) => { rejectCancel = reject; });
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (init?.method === 'POST' && path.endsWith('/evaluations/eval-1/cancel')) return cancelPromise;
+      return original(path, init);
+    });
+    mount();
+    const cancelBtn = await screen.findByRole('button', { name: '取消后续样本' });
+    fireEvent.click(cancelBtn);
+    await waitFor(() => {
+      expect(cancelBtn).toBeDisabled();
+      expect(screen.getByRole('button', { name: '注册 Interview Agent' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: '同集对比' })).toBeDisabled();
+    });
+
+    rejectCancel(new Error('cancel request failed'));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('cancel request failed');
   });
 
 });
