@@ -31,6 +31,14 @@ type QualityEvidence = {
 };
 
 const BUSINESS_CONTRACT_VERSION = 'business-assertions/v1';
+const KNOWN_EVALUATION_STATUSES = ['PENDING', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
+const TERMINAL_EVALUATION_STATUSES = ['COMPLETED', 'FAILED', 'CANCELLED'] as const;
+const PUBLISH_UNCONFIRMED_ERROR = '发布结果未确认，请刷新 Agent/版本后核验，勿重复假设已发布。';
+const CANCEL_UNCONFIRMED_ERROR = '取消结果未确认，请刷新评测任务状态后核验。';
+
+function isIsoTimestamp(value: unknown): value is string {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
 const BUSINESS_CASE_EXAMPLE = JSON.stringify({
   contractVersion: BUSINESS_CONTRACT_VERSION,
   assertions: [
@@ -325,8 +333,30 @@ export function ControlledEvolutionWorkspace() {
     onError: (error: Error) => { setFeedback(error.message); setComparison(null); },
   });
   const cancelEvaluation = useMutation({
-    mutationFn: (id: string) => api(`/agent-lab/evaluations/${id}/cancel`, { method: 'POST' }),
-    onSuccess: async () => { setFeedback('取消已受理；在途调用可能仍产生费用，等待样本边界结算。'); await refresh(); },
+    mutationFn: async (id: string) => {
+      const targetId = id.trim();
+      if (!targetId) throw new Error(CANCEL_UNCONFIRMED_ERROR);
+      const result = await api(`/agent-lab/evaluations/${targetId}/cancel`, { method: 'POST' });
+      const status = result?.status;
+      const flag = result?.cancelRequestedAt;
+      const recorded = isIsoTimestamp(flag);
+      const terminal = TERMINAL_EVALUATION_STATUSES.includes(status);
+      if (!result || typeof result !== 'object' || Array.isArray(result)
+        || result.id !== targetId
+        || !KNOWN_EVALUATION_STATUSES.includes(status)
+        || (!recorded && !(terminal && (flag === null || flag === undefined)))) {
+        throw new Error(CANCEL_UNCONFIRMED_ERROR);
+      }
+      return { status, recorded };
+    },
+    onSuccess: async (result) => {
+      setFeedback(
+        result.recorded
+          ? '取消已受理；在途调用可能仍产生费用，等待样本边界结算。'
+          : `评测任务已结束（${result.status}），请核验最终状态；本次未确认取消请求。`,
+      );
+      await refresh();
+    },
     onError: (error: Error) => setFeedback(error.message),
   });
   const checkFirstRelease = useMutation({
@@ -340,9 +370,46 @@ export function ControlledEvolutionWorkspace() {
     onError: (error: Error) => { setFirstReleaseGate(null); setFeedback(error.message); },
   });
   const publish = useMutation({
-    mutationFn: () => api(`/agent-lab/agents/${activeAgentId}/versions/${candidateVersionId}/publish`, { method: 'POST' }),
-    onSuccess: async () => {
-      setFeedback('管理员发布完成，该版本已成为当前正式版本。');
+    mutationFn: async () => {
+      const targetAgentId = activeAgentId.trim();
+      const targetVersionId = candidateVersionId.trim();
+      if (!targetAgentId || !targetVersionId) throw new Error(PUBLISH_UNCONFIRMED_ERROR);
+      const result = await api(`/agent-lab/agents/${targetAgentId}/versions/${targetVersionId}/publish`, { method: 'POST' });
+      if (!result || typeof result !== 'object' || Array.isArray(result)
+        || result.id !== targetVersionId
+        || result.agentId !== targetAgentId
+        || result.status !== 'PUBLISHED'
+        || result.releaseGate?.outcome?.allowed === false) {
+        throw new Error(PUBLISH_UNCONFIRMED_ERROR);
+      }
+      const matchedRules = Array.isArray(result.releaseGate?.matchedRules) ? result.releaseGate.matchedRules : [];
+      const alreadyPublished = matchedRules.includes('RG-000:already-published');
+      let persisted: any;
+      try {
+        persisted = await api(`/agent-lab/agents/${targetAgentId}`);
+      } catch {
+        throw new Error(PUBLISH_UNCONFIRMED_ERROR);
+      }
+      const persistedCurrentId = persisted?.currentVersionId ?? persisted?.currentVersion?.id;
+      const currentVersionMismatch = Boolean(
+        persisted?.currentVersionId && persisted?.currentVersion?.id && persisted.currentVersionId !== persisted.currentVersion.id,
+      );
+      const currentStatusInvalid = Boolean(persisted?.currentVersion?.status && persisted.currentVersion.status !== 'PUBLISHED');
+      if (!persisted || typeof persisted !== 'object' || Array.isArray(persisted)
+        || persisted.id !== targetAgentId
+        || persistedCurrentId !== targetVersionId
+        || currentVersionMismatch
+        || currentStatusInvalid) {
+        throw new Error(PUBLISH_UNCONFIRMED_ERROR);
+      }
+      return { alreadyPublished };
+    },
+    onSuccess: async (result) => {
+      setFeedback(
+        result.alreadyPublished
+          ? '版本已是正式版，未重复发布。'
+          : '管理员发布完成，该版本已成为当前正式版本。',
+      );
       setFirstReleaseGate(null);
       setComparison(null);
       await refresh();

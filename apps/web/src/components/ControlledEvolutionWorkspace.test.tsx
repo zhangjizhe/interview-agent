@@ -6,16 +6,22 @@ import { ControlledEvolutionWorkspace } from '../../../agent-lab/src/ControlledE
 
 // Reuse the existing browser-test toolchain for the independent Lab component.
 describe('Lab evaluation evidence presentation', () => {
-  let records: any[], fetchMock: any, posted: any[], initialRelease: boolean, gateAllowed: boolean, editableDataset: boolean, evaluationDetail: any, missingReceipt: unknown;
+  let records: any[], fetchMock: any, posted: any[], initialRelease: boolean, gateAllowed: boolean, editableDataset: boolean, evaluationDetail: any, missingReceipt: unknown, persistedAgent: any;
   beforeEach(() => {
     sessionStorage.clear(); localStorage.clear(); localStorage.setItem('ia_userId', 'synthetic-admin');
-    records = []; posted = []; initialRelease = false; gateAllowed = false; editableDataset = false; evaluationDetail = null; missingReceipt = undefined;
+    records = []; posted = []; initialRelease = false; gateAllowed = false; editableDataset = false; evaluationDetail = null; missingReceipt = undefined; persistedAgent = undefined;
     vi.stubGlobal('crypto', { randomUUID: () => 'synthetic-browser-request-key' });
     fetchMock = vi.fn(async (path: string, init: any) => {
       let body: any = [];
       if (init?.method === 'POST' && path.endsWith('/evaluations') && missingReceipt !== undefined) { posted.push(JSON.parse(init.body)); const receipt = missingReceipt; missingReceipt = undefined; return { ok: true, status: 202, json: async () => receipt }; }
-      if (init?.method === 'POST') { posted.push(init.body ? JSON.parse(init.body) : {}); body = { id: 'job-1', status: 'PENDING', reused: false, totalCases: 12, completedSamples: 0, completedCases: 0, statusUrl: '/api/agent-lab/evaluations/job-1' }; }
+      if (init?.method === 'POST' && path.endsWith('/publish')) {
+        posted.push(init.body ? JSON.parse(init.body) : {});
+        const versionId = path.match(/\/versions\/([^/]+)\/publish$/)?.[1] ?? 'candidate';
+        persistedAgent = { id: 'agent', name: 'Interview', currentVersionId: versionId, currentVersion: { id: versionId, version: '1.0.2', status: 'PUBLISHED' } };
+        body = { id: versionId, agentId: 'agent', status: 'PUBLISHED', releaseGate: { outcome: { allowed: true, reason: 'gate allowed' }, matchedRules: ['RG-001'] } };
+      } else if (init?.method === 'POST') { posted.push(init.body ? JSON.parse(init.body) : {}); body = { id: 'job-1', status: 'PENDING', reused: false, totalCases: 12, completedSamples: 0, completedCases: 0, statusUrl: '/api/agent-lab/evaluations/job-1' }; }
       else if (path === '/api/agent-lab/agents') body = [{ id: 'agent', name: 'Interview', currentVersion: initialRelease ? null : { id: 'baseline', version: '1.0.0' } }];
+      else if (path === '/api/agent-lab/agents/agent') body = persistedAgent ?? { id: 'agent', name: 'Interview', currentVersionId: initialRelease ? null : 'baseline', currentVersion: initialRelease ? null : { id: 'baseline', version: '1.0.0', status: 'PUBLISHED' } };
       else if (path.endsWith('/versions')) body = [{ id: 'candidate', version: '1.0.1', status: 'DRAFT' }, { id: 'candidate-2', version: '1.0.2', status: 'DRAFT' }];
       else if (path.endsWith('/release-gate')) body = { expectedCurrentVersionId: null, outcome: { allowed: gateAllowed, reason: gateAllowed ? 'gate allowed' : 'missing evidence' } };
       else if (path.endsWith('/evaluations')) body = records;
@@ -263,6 +269,100 @@ describe('Lab evaluation evidence presentation', () => {
     expect(persisted).not.toContain('private-token-marker');
     sessionStorage.setItem(first.storageKey, '{broken');
     expect(() => acquireEvaluationRequest(input)).toThrow(/无法安全保存评测请求/);
+  });
+
+  it.each([
+    { label: 'missing fields', publishBody: {}, agentBody: { id: 'agent', currentVersionId: 'candidate', currentVersion: { id: 'candidate', status: 'PUBLISHED' } } },
+    { label: 'wrong version id', publishBody: { id: 'other-version', agentId: 'agent', status: 'PUBLISHED' }, agentBody: { id: 'agent', currentVersionId: 'candidate', currentVersion: { id: 'candidate', status: 'PUBLISHED' } } },
+    { label: 'wrong agent id', publishBody: { id: 'candidate', agentId: 'other-agent', status: 'PUBLISHED' }, agentBody: { id: 'agent', currentVersionId: 'candidate', currentVersion: { id: 'candidate', status: 'PUBLISHED' } } },
+    { label: 'not published status', publishBody: { id: 'candidate', agentId: 'agent', status: 'DRAFT' }, agentBody: { id: 'agent', currentVersionId: 'candidate', currentVersion: { id: 'candidate', status: 'PUBLISHED' } } },
+    { label: 'unaligned agent currentVersionId', publishBody: { id: 'candidate', agentId: 'agent', status: 'PUBLISHED' }, agentBody: { id: 'agent', currentVersionId: 'baseline', currentVersion: { id: 'baseline', status: 'PUBLISHED' } } },
+  ])('does not report publish success on unconfirmed receipt ($label)', async ({ publishBody, agentBody }) => {
+    initialRelease = true; gateAllowed = true;
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (init?.method === 'POST' && path.endsWith('/publish')) return { ok: true, json: async () => publishBody };
+      if (path === '/api/agent-lab/agents/agent') return { ok: true, json: async () => agentBody };
+      return original(path, init);
+    });
+    mount();
+    const check = await screen.findByRole('button', { name: '核验首次发布门禁' });
+    await waitFor(() => expect(check).toBeEnabled());
+    fireEvent.click(check);
+    await waitFor(() => expect(screen.getByRole('button', { name: '管理员发布' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '管理员发布' }));
+    await screen.findByText('发布结果未确认，请刷新 Agent/版本后核验，勿重复假设已发布。');
+    expect(screen.queryByText('管理员发布完成，该版本已成为当前正式版本。')).not.toBeInTheDocument();
+  });
+
+  it('reports honest copy when publishing an already-published version idempotently', async () => {
+    initialRelease = true; gateAllowed = true;
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (init?.method === 'POST' && path.endsWith('/publish')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'candidate',
+            agentId: 'agent',
+            status: 'PUBLISHED',
+            releaseGate: {
+              outcome: { allowed: true, reason: '版本已发布，无需重复执行发布门禁。' },
+              matchedRules: ['RG-000:already-published'],
+            },
+          }),
+        };
+      }
+      if (path === '/api/agent-lab/agents/agent') {
+        return { ok: true, json: async () => ({ id: 'agent', currentVersionId: 'candidate', currentVersion: { id: 'candidate', status: 'PUBLISHED' } }) };
+      }
+      return original(path, init);
+    });
+    mount();
+    const check = await screen.findByRole('button', { name: '核验首次发布门禁' });
+    await waitFor(() => expect(check).toBeEnabled());
+    fireEvent.click(check);
+    await waitFor(() => expect(screen.getByRole('button', { name: '管理员发布' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '管理员发布' }));
+    await screen.findByText('版本已是正式版，未重复发布。');
+    expect(screen.queryByText('管理员发布完成，该版本已成为当前正式版本。')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { label: 'wrong id', body: { id: 'other-eval', status: 'RUNNING', cancelRequestedAt: '2026-12-08T00:00:00.000Z' } },
+    { label: 'unknown status', body: { id: 'eval-1', status: 'UNKNOWN_STATUS', cancelRequestedAt: '2026-12-08T00:00:00.000Z' } },
+    { label: 'running without cancelRequestedAt', body: { id: 'eval-1', status: 'RUNNING', cancelRequestedAt: null } },
+  ])('does not report cancel accepted on unconfirmed receipt ($label)', async ({ body }) => {
+    records = [{ id: 'eval-1', status: 'RUNNING', score: null, totalCases: 12, failedCases: 0, completedSamples: 1, completedCases: 0, createdAt: '2026-10-08T01:00:00Z', agentVersion: { version: '1.0.0' }, dataset: { name: 'Fixed fixture' }, evaluator: { name: 'Keywords' } }];
+    const original = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (init?.method === 'POST' && path.endsWith('/evaluations/eval-1/cancel')) return { ok: true, json: async () => body };
+      return original(path, init);
+    });
+    mount();
+    const cancelBtn = await screen.findByRole('button', { name: '取消后续样本' });
+    fireEvent.click(cancelBtn);
+    await screen.findByText('取消结果未确认，请刷新评测任务状态后核验。');
+    expect(screen.queryByText(/取消已受理/)).not.toBeInTheDocument();
+  });
+
+  it('reports cancel accepted when cancelRequestedAt is confirmed and terminal state when already finished', async () => {
+    records = [{ id: 'eval-1', status: 'RUNNING', score: null, totalCases: 12, failedCases: 0, completedSamples: 1, completedCases: 0, createdAt: '2026-10-08T01:00:00Z', agentVersion: { version: '1.0.0' }, dataset: { name: 'Fixed fixture' }, evaluator: { name: 'Keywords' } }];
+    const original = fetchMock.getMockImplementation();
+    let reply: any = { id: 'eval-1', status: 'RUNNING', cancelRequestedAt: '2026-12-08T00:00:00.000Z' };
+    fetchMock.mockImplementation(async (path: string, init: any) => {
+      if (init?.method === 'POST' && path.endsWith('/evaluations/eval-1/cancel')) return { ok: true, json: async () => reply };
+      return original(path, init);
+    });
+    mount();
+    const cancelBtn = await screen.findByRole('button', { name: '取消后续样本' });
+    fireEvent.click(cancelBtn);
+    await screen.findByText('取消已受理；在途调用可能仍产生费用，等待样本边界结算。');
+
+    reply = { id: 'eval-1', status: 'COMPLETED', cancelRequestedAt: null };
+    await waitFor(() => expect(screen.getByRole('button', { name: '取消后续样本' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '取消后续样本' }));
+    await screen.findByText('评测任务已结束（COMPLETED），请核验最终状态；本次未确认取消请求。');
   });
 
 });
