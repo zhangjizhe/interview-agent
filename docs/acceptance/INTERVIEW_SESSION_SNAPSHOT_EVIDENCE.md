@@ -13,7 +13,7 @@
 ## 本轮改动
 
 - 新增 `InterviewSessionSnapshot`（`interview_session_snapshots`）表及迁移 `apps/api/prisma/migrations/20261206000000_interview_session_snapshots/migration.sql`：按 `interviewId` 唯一绑定一次（write-once），记录 `organizationId`、`applicationId`、`agentId`、`agentVersionId`、`version`、`adapterId`、`systemPrompt` 与 `fingerprints`，并建立与 `interviews` / `applications` / `agents` / `agent_versions` 的复合租户外键 `(..., organizationId)`。
-- `InterviewLabBridgeService.bindSessionSnapshot` 在会话首次绑定时（写一次、`P2002` 并发竞争时回读已有快照不覆盖）：若尚无快照，先按 `externalSessionId === interviewId`、`createdAt asc` 查询最早一条 `ApplicationRun` 及其关联 `Run.agentVersionId`；若存在历史运行记录，则从该历史 `AgentVersion` 回填快照（历史版本缺失或不可用时明确返回 `ConflictException`，不静默回退到当前版本）；仅当不存在历史 `ApplicationRun` 时才绑定当前 `PUBLISHED` 版本。`InterviewLifecycleController.startInterview` 在存在已发布版本时立即绑定快照（`requirePublished: false`），`startTurn` 始终要求已发布快照（`requirePublished: true`）。
+- `InterviewLabBridgeService.bindSessionSnapshot` 在会话首次绑定时（写一次、`P2002` 并发竞争时回读已有快照不覆盖）：若尚无快照，先按 `externalSessionId === interviewId`、`createdAt asc` 查询最早一条 `ApplicationRun` 及其关联 `Run.agentVersionId`；若存在历史运行记录，只要该 `AgentVersion` 行存在且属于同一 `agentId`（即使后续状态已非 `PUBLISHED`），即从该历史版本回填快照；若 `agentVersionId` 缺失或版本行不存在，则明确返回 `ConflictException`，不静默回退到当前版本；仅当不存在历史 `ApplicationRun` 时才绑定当前 `PUBLISHED` 版本。`InterviewLifecycleController.startInterview` 在存在已发布版本时立即绑定快照（`requirePublished: false`），`startTurn` 始终要求已发布快照（`requirePublished: true`）。
 - `InterviewLabBridgeService.startTurn` 改为读取并复用会话已绑定的 `InterviewSessionSnapshot`，后续回合即使有新版本发布也继续传入原 `agentVersionId` 与 `systemPrompt`，并在 `RuntimeEnvelope.agentVersionSnapshot` 中标记 `scope: 'session', persistedSession: true`。
 - `InterviewLifecycleController.getInterview` 与 `listInterviews` 返回只读安全摘要 `sessionSnapshot`（显式排除 `systemPrompt`），历史记录不被新版本发布覆盖。
 

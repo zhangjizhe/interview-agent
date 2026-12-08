@@ -67,7 +67,7 @@ export class InterviewLabBridgeService {
     const requestedAdapterId = requestedApplicationAdapterId(application.config);
     this.applicationAdapters.resolve(requestedAdapterId);
 
-    const earliestAppRun = await this.prisma.applicationRun?.findFirst?.({
+    const earliestAppRun = await this.prisma.applicationRun.findFirst({
       where: { externalSessionId: interviewId },
       orderBy: { createdAt: 'asc' },
       select: {
@@ -83,7 +83,6 @@ export class InterviewLabBridgeService {
     let targetVersion: {
       id: string;
       version: string;
-      status: 'PUBLISHED';
       systemPrompt: string;
       fingerprints: ReturnType<typeof versionFingerprints>;
     } | null = null;
@@ -93,12 +92,11 @@ export class InterviewLabBridgeService {
       if (!historicalVersionId) {
         throw new ConflictException('Interview 历史回合缺少可用 AgentVersion，无法回填会话快照');
       }
-      const historicalVersion = await this.prisma.agentVersion?.findFirst?.({
+      const historicalVersion = await this.prisma.agentVersion.findFirst({
         where: { id: historicalVersionId, agentId: application.agentId },
         select: {
           id: true,
           version: true,
-          status: true,
           systemPrompt: true,
           runtimeConfig: true,
           modelConfig: true,
@@ -107,13 +105,12 @@ export class InterviewLabBridgeService {
           memoryBindings: true,
         },
       });
-      if (!historicalVersion || historicalVersion.status !== 'PUBLISHED') {
+      if (!historicalVersion) {
         throw new ConflictException('Interview 历史回合绑定的 AgentVersion 不可用，无法回填会话快照');
       }
       targetVersion = {
         id: historicalVersion.id,
         version: historicalVersion.version,
-        status: 'PUBLISHED',
         systemPrompt: historicalVersion.systemPrompt,
         fingerprints: versionFingerprints(historicalVersion),
       };
@@ -124,7 +121,6 @@ export class InterviewLabBridgeService {
       targetVersion = currentVersion && currentVersion.status === 'PUBLISHED' ? {
         id: currentVersion.id,
         version: currentVersion.version,
-        status: 'PUBLISHED' as const,
         systemPrompt: currentVersion.systemPrompt,
         fingerprints: versionFingerprints(currentVersion),
       } : null;

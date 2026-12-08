@@ -201,7 +201,7 @@ describe('InterviewLabBridgeService', () => {
     f.prisma.agentVersion.findFirst.mockResolvedValueOnce({
       id: 'version-1',
       version: '1.0.0',
-      status: 'PUBLISHED',
+      status: 'ARCHIVED',
       systemPrompt: 'Legacy policy v1',
       runtimeConfig: { adapter: 'interview-multi-agent' },
       modelConfig: null,
@@ -221,6 +221,33 @@ describe('InterviewLabBridgeService', () => {
       agentVersionId: 'version-1',
       version: '1.0.0',
       systemPrompt: 'Legacy policy v1',
+    });
+  });
+
+  it('backfills a legacy interview even when its historical AgentVersion is ARCHIVED', async () => {
+    const f = fixture({ id: 'version-2', version: '2.0.0', status: 'PUBLISHED', systemPrompt: 'Current policy v2' });
+    f.prisma.applicationRun.findFirst.mockResolvedValueOnce({
+      runId: 'run-legacy-archived',
+      run: { agentVersionId: 'version-1' },
+    });
+    f.prisma.agentVersion.findFirst.mockResolvedValueOnce({
+      id: 'version-1',
+      version: '1.0.0',
+      status: 'ARCHIVED',
+      systemPrompt: 'Archived legacy policy v1',
+      runtimeConfig: { adapter: 'interview-multi-agent' },
+      modelConfig: null,
+      toolBindings: null,
+      knowledgeBindings: null,
+      memoryBindings: null,
+    });
+
+    const bound = await f.service.bindSessionSnapshot('user-a', 'interview-legacy-archived');
+    expect(bound).toMatchObject({
+      interviewId: 'interview-legacy-archived',
+      agentVersionId: 'version-1',
+      version: '1.0.0',
+      systemPrompt: 'Archived legacy policy v1',
     });
   });
 
