@@ -28,6 +28,21 @@
 
 Agent Lab 是另一个前端，地址是本机 `5175`。题库、MCP、Trace、评测和发布决策等管理接口要求 `ADMIN`。候选人站点的 nginx 对 `/api/agent-lab` 直接返回 404。注册时，只有用户名出现在 `ADMIN_USER_IDS` 里才会得到 `ADMIN`。用户名 `admin` 是保留名，不能注册。
 
+## Agent 工程设计（2026-12-08）
+
+整包仍 **NOT_ACCEPTED**。下列文档是产品/架构/验收统一口径（tip `668bb719…`）：
+
+- [薄编排](docs/architecture/THIN_ORCHESTRATION.md)
+- [会话生命周期](docs/architecture/SESSION_LIFECYCLE.md)
+- [UX 关键态](docs/architecture/UX_STATES.md)
+- [评测 Harness](docs/acceptance/EVAL_HARNESS.md)
+- [GB-4 走查清单](docs/acceptance/GB4_WALKTHROUGH_CHECKLIST.md)
+- [发布闸口](docs/acceptance/RELEASE_GATES.md)
+- [老麦克部署设计](docs/runbook/PRODUCTION_DEPLOY_OLD_MAC.md)
+- [本迭代范围](docs/project/ITERATION_SCOPE_2026-12-08.md)
+
+**暂缓（非本迭代）**：多 Agent Swarm；云托管全家桶（Foundry/Bedrock 等）；Agentic RAG 大改。
+
 ## 这不是什么
 
 - 不是真实面试里的实时答案工具，仓库里没有隐身浮层，也没有规避桌面共享的功能。
