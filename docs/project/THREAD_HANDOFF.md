@@ -29,3 +29,7 @@
 5. Clean only temporary stage/clone resources after recording results. Preserve production volumes and the prior `:967d2eb` rollback images. Update this file, `CURRENT_STATE.md`, `TASKS.md`, `ACTIVE_TASK.md` and `CHANGELOG.md` with the final result.
 
 Overall product acceptance remains NOT_ACCEPTED. The only current blocker is target SSH authentication; no deployment success is claimed.
+
+## Parked follow-up (not active): candidate memory and long-dialog extraction
+
+The user asked to save the 2026-12-09 source review for a later Gemini handoff. Do not replace the active production-release task above. The review was made on `agent-lab@96431e6`; findings, file/line pointers, scope, and acceptance criteria are in `../acceptance/CONVERSATION_MEMORY_REVIEW_2026-12-09.md`, with the backlog entry in `TASKS.md`. No code or runtime verification was performed. When the user assigns this follow-up, reload current repo context and re-check source because the branch may have advanced.

@@ -1,5 +1,10 @@
 # Current state
 
+2026-12-09 会话记忆与长对话源码审查（非当前活动任务）：
+- **源码已核对**：在 `agent-lab@96431e6` 检查 MemoryService、Qdrant/Milvus/Mem0 适配器、InterviewAgentService、LangGraph 状态和 Agent Team 运行时。长期记忆过滤器读顶层 `timestamp`，适配器返回时间位于 `metadata.createdAt` 或仅映射 metadata，按当前结构会在上下文构建时被筛除；这是静态推断，未对真实存储复现。
+- **发现**：默认 `multi` 路径不消费 `ContextManager` 生成的 `finalMessages`；摘要未持久化。Redis WorkingState、LangGraph 检查点与 Agent Team 共享状态板各自分离；候选人画像/技能字段需要证据来源核对。
+- **本轮实际验证**：没有运行测试、服务、模型调用或部署。待办和验收条件见 [会话记忆审查](../acceptance/CONVERSATION_MEMORY_REVIEW_2026-12-09.md)。该项已登记为停放的 P1，不替代当前生产发布任务。
+
 2026-12-09 `33accdc` 发布候选（**生产未部署**）：
 - **源码已核对**：当前分支 `agent-lab` 的提交 `33accdcdf06262367b3cdee1f33c3b4d5ec782b7` 已推送至 `origin/agent-lab`。`ResumeRAGService` 与 `QuestionVectorIndexService` 延迟创建 Milvus 客户端，避免 Nest 服务构造期间对未启动的 Milvus 做异步 DNS 解析。改动只涉及这两个服务和一个回归测试；没有新增 API、依赖或迁移。
 - **本轮实际验证**：`pnpm lint --max-warnings 0`、`pnpm typecheck`、`pnpm build` 通过；API Jest 133 个套件通过、8 个跳过，1,431 个测试通过、47 个跳过；cache 22/22，portfolio site 38/38。三张 `33accdc` 镜像在隔离恢复库部署后通过 readiness、匿名拒绝、Lab 路由隔离和 CORS 基线检查。镜像与静态产物的凭据扫描结果、摘要及限制见 [发布候选验收记录](../acceptance/DEPLOYMENT_CANDIDATE_2026-12-09.md)。
