@@ -1,6 +1,6 @@
 # 上下文索引
 
-最后更新：2026-12-03（B2 首个只读知识工具，B2 未关闭）
+最后更新：2026-12-09（`33accdc` 发布候选，生产部署因 SSH 公钥认证阻塞）
 
 读取四个核心上下文文件后使用本文件。仅加载当前任务所需的最小资料；不要默认读取 Archive。
 
@@ -18,6 +18,7 @@
 
 | 需求 | 优先阅读 | 再检查 |
 | --- | --- | --- |
+| 生产发布/部署候选 | `docs/acceptance/DEPLOYMENT_CANDIDATE_2026-12-09.md`、`docs/project/THREAD_HANDOFF.md`、`docs/project/ACTIVE_TASK.md` | 先恢复经授权 SSH；备份状态未知；迁移、应用切换、外部路由与 SSE 均未通过 |
 | 大型重构/迁移 | `docs/product/REFACTOR_PROGRAM.md`、`docs/project/ARCHITECTURE_MAP.md`、`docs/project/DECISIONS.md` | Prisma Schema/Migration、Docker EntryPoint、相关模块与验收资产 |
 | Lab 移动端兼容 | `docs/project/LAB_MOBILE_LAYOUT.md` | mobile-layout.css、LabShell、AccountSecurityDialog、移动行为与隔离尺寸检查 |
 | Lab 工作区/MCP/生命周期交互 | `docs/project/LAB_WORKSPACE_FLOWS.md`、`docs/project/LAB_WORKSPACE_UX.md` | AgentCatalog/Builder、MCP controls、QuestionBank/Import、Registry/Runtime及隔离持久化脚本 |

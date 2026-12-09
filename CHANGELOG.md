@@ -1,5 +1,7 @@
 # Changelog
 
+2026-12-09（发布候选，生产未部署）：`ResumeRAGService` 与 `QuestionVectorIndexService` 延迟创建 Milvus 客户端，避免 Milvus 不可达时 API 在启动阶段因 DNS 解析失败退出。提交 `33accdc` 已推送至 `origin/agent-lab`，lint/typecheck/build、相关 Jest 和隔离目标机镜像检查通过。目标 SSH 公钥认证失败；生产迁移、容器切换、公网验收和真实 SSE 未完成。整包仍 NOT_ACCEPTED。
+
 2026-12-02（验收记录，未部署）：信任与发布门补了真实登录下的合成练习隔离、开始请求的数据库回执，以及最终评价重叠时不再二次派模型。隔离脚本第二次退出码 0，含 PostgreSQL 与向量恢复，但不是生产 RPO/RTO。HTTPS 只增加未接入 Compose 的示例和本机临时证书检查。整包仍 NOT_ACCEPTED。
 
 2026-12-02（验收记录，未部署）：候选人黄金链把合成工程和真实模型分开举证。现有 API 探针补上本人 `/usage` 读取，没有改分数或准备度。本机聚焦隔离脚本退出码 0。远端 run 46835025837 五项 success，完整隔离作业也通过。没有真实供应商调用。整包仍 NOT_ACCEPTED。

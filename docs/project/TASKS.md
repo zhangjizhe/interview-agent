@@ -1,8 +1,10 @@
 # Tasks
 
-Current focused phase: B2 first read-only knowledge tool on `cursor/b2-knowledge-read-tool-df77`, from merged `986456682b195d58c35134952763f4cdfc2a9e53`. B2 is not closed. Full B1 is not closed. Overall product remains NOT_ACCEPTED and is not delivered. Preparation checkpoint: ../acceptance/PREPARATION_PRODUCT_DESIGN_ACCEPTANCE.md.
+Current focused phase: production release of candidate `33accdcdf06262367b3cdee1f33c3b4d5ec782b7` on `agent-lab`. Source and isolated staging are verified; production migration/cutover are pending because the target rejects the configured SSH public key. Confirm a valid production backup before any migration. B2 and full B1 remain open; overall product remains NOT_ACCEPTED. Evidence: `docs/acceptance/DEPLOYMENT_CANDIDATE_2026-12-09.md`.
 
 ## Open prioritized work
+
+- P0 Current release candidate `33accdc` (2026-12-09): source commit is pushed, built images passed isolated staging, and security scans are documented. Production deploy is **blocked** at SSH public-key authentication. First restore authorized SSH, read and validate any existing release backup (backup status is unknown), create a fresh owner-only backup if required, then run migration, API/Web/Lab cutover, parity checks and the bounded real SSE check. Clean stage/clone resources only after recording the result. See `docs/project/THREAD_HANDOFF.md` for exact steps. Do not report production deployment or public SSE as passed yet.
 
 - P0 B2 首个只读知识工具（2026-12-03，`cursor/b2-knowledge-read-tool-df77`，未合并）：配置运行里的 `knowledge.read` 走 ToolRunner，带预算、进程内禁用、审批和来源回执。相关 Jest 8 套件 / 104 项、API typecheck 和改动文件 ESLint 已跑。隔离库、浏览器、全量 Jest、真实模型和部署没跑。记忆绑定和 `executor.ts` 的 MCP 直调仍在。见 ../acceptance/KNOWLEDGE_READ_TOOL_EVIDENCE.md。不要把本片写成 B2 或完整 B1 已关闭。
 

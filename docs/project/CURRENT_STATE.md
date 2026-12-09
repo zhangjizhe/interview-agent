@@ -1,5 +1,11 @@
 # Current state
 
+2026-12-09 `33accdc` 发布候选（**生产未部署**）：
+- **源码已核对**：当前分支 `agent-lab` 的提交 `33accdcdf06262367b3cdee1f33c3b4d5ec782b7` 已推送至 `origin/agent-lab`。`ResumeRAGService` 与 `QuestionVectorIndexService` 延迟创建 Milvus 客户端，避免 Nest 服务构造期间对未启动的 Milvus 做异步 DNS 解析。改动只涉及这两个服务和一个回归测试；没有新增 API、依赖或迁移。
+- **本轮实际验证**：`pnpm lint --max-warnings 0`、`pnpm typecheck`、`pnpm build` 通过；API Jest 133 个套件通过、8 个跳过，1,431 个测试通过、47 个跳过；cache 22/22，portfolio site 38/38。三张 `33accdc` 镜像在隔离恢复库部署后通过 readiness、匿名拒绝、Lab 路由隔离和 CORS 基线检查。镜像与静态产物的凭据扫描结果、摘要及限制见 [发布候选验收记录](../acceptance/DEPLOYMENT_CANDIDATE_2026-12-09.md)。
+- **生产变更**：生产 Compose 中十份 `.env` 的权限已收敛为 `600`，只改权限、没有改内容；此前读回均为属主可读。迁移和 API/Web/Lab 容器切换均未执行。切换前最近一次私网检查仍是 readiness 200、匿名 Interview/Lab 管理 401、Web 200、Lab 200、旁路 404、CORS 与旧版一致；当时活动镜像为 `:967d2eb`。SSH 随后拒绝当前公钥，无法读回新备份或当前生产状态，备份结果记为未知。
+- **边界与后续**：目标机已从干净产物构建候选镜像；Docker Registry 当时不可用，没有镜像推送。外部域名复查有 403/超时，部署后的公网路由与真实 SSE 尚未验证。远端 stage 和 Milvus 只读克隆资源的清理待 SSH 恢复后完成。整包仍 NOT_ACCEPTED，不能把本候选写成上线。
+
 2026-12-06 B3 第一项 Interview 会话级版本快照（分支 `feat/b3-interview-session-snapshots`，基线 `df2f93b89172aa437a28176e0b67425dc15c1b0b` / PR #90 squash，未合并、未部署）：
 - **源码已核对**：`InterviewLabBridgeService.startTurn` 原先每回合都读取 `agent.currentVersion`，`Interview` 无会话级版本快照持久化。B1a、B1b、PR #89、PR #90 没有重做。
 - **本轮改动**：新增 `InterviewSessionSnapshot`（`interview_session_snapshots`）表及复合租户外键迁移；`startInterview` 与 `startTurn` 通过 `bindSessionSnapshot` 写一次绑定已发布版本快照，后续回合与历史读取（`getInterview` / `listInterviews`，不含 `systemPrompt`）继续使用原快照，新发布只影响新会话；`RuntimeEnvelope.agentVersionSnapshot` 在会话快照路径标记 `scope: 'session', persistedSession: true`。
