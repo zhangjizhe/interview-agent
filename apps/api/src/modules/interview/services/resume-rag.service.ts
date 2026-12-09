@@ -23,7 +23,7 @@ import { DEFAULT_ORGANIZATION_ID, tenantContext } from '../../organizations/tena
 @Injectable()
 export class ResumeRAGService {
   private readonly logger = new Logger(ResumeRAGService.name);
-  private client: MilvusClient;
+  private client?: MilvusClient;
   private embedder: OpenAI;
   private readonly COLLECTION = 'resumes';
   private readonly QDRANT_COLLECTION = 'interview_resumes';
@@ -36,12 +36,18 @@ export class ResumeRAGService {
     @Optional() private llmGateway?: LlmGatewayService,
     @Optional() private qdrant?: QdrantService,
   ) {
-    const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
     const qwenKey = this.config.get<string>('qwen.apiKey');
     const qwenBase = this.config.get<string>('qwen.baseUrl');
 
-    this.client = new MilvusClient({ address: milvusUrl, timeout: 5000 });
     this.embedder = new OpenAI({ apiKey: qwenKey, baseURL: qwenBase });
+  }
+
+  private getMilvusClient(): MilvusClient {
+    if (!this.client) {
+      const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
+      this.client = new MilvusClient({ address: milvusUrl, timeout: 5000 });
+    }
+    return this.client;
   }
 
   private useQdrant(): boolean {
@@ -121,9 +127,9 @@ export class ResumeRAGService {
     const maxRetries = 10;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
-        const has = await this.client.hasCollection({ collection_name: this.COLLECTION });
+        const has = await this.getMilvusClient().hasCollection({ collection_name: this.COLLECTION });
         if (!has.value) {
-          await this.client.createCollection({
+          await this.getMilvusClient().createCollection({
             collection_name: this.COLLECTION,
             fields: [
               { name: 'id', data_type: DataType.Int64, is_primary_key: true, autoID: true },
@@ -136,16 +142,16 @@ export class ResumeRAGService {
               { name: 'createdAt', data_type: DataType.VarChar, max_length: 50 },
             ],
           });
-          await this.client.createIndex({
+          await this.getMilvusClient().createIndex({
             collection_name: this.COLLECTION,
             field_name: 'vector',
             index_type: IndexType.AUTOINDEX,
             metric_type: MetricType.COSINE,
           });
-          await this.client.loadCollection({ collection_name: this.COLLECTION });
+          await this.getMilvusClient().loadCollection({ collection_name: this.COLLECTION });
           this.logger.log(`✅ Resume collection created`);
         } else {
-          await this.client.loadCollection({ collection_name: this.COLLECTION });
+          await this.getMilvusClient().loadCollection({ collection_name: this.COLLECTION });
         }
         this.initialized = true;
         this.logger.log(`✅ Resume collection ready`);
@@ -240,7 +246,7 @@ export class ResumeRAGService {
         vector, userId, name: cleanName, position, summary,
         skills: cleanSkills.join('、'), createdAt: new Date().toISOString(),
       };
-      const receipt = await this.storageDeadline(this.client.insert({
+      const receipt = await this.storageDeadline(this.getMilvusClient().insert({
         collection_name: this.COLLECTION, timeout: 5000, data: [row],
       }));
       this.assertStorageResponse(receipt);
@@ -250,7 +256,7 @@ export class ResumeRAGService {
         || !((typeof value === 'string' && /^\d+$/.test(value)) || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0))
         || BigInt(value) > 9223372036854775807n) throw new Error('RESUME_STORAGE_UNCONFIRMED');
       const id = BigInt(value).toString();
-      const stored = await this.storageDeadline(this.client.query({
+      const stored = await this.storageDeadline(this.getMilvusClient().query({
         collection_name: this.COLLECTION, timeout: 5000,
         consistency_level: ConsistencyLevelEnum.Strong,
         filter: `id == ${id} && userId == ${JSON.stringify(userId)}`,
@@ -330,7 +336,7 @@ export class ResumeRAGService {
     }
     await this.ensureCollection();
     try {
-      const result = await this.storageDeadline(this.client.query({
+      const result = await this.storageDeadline(this.getMilvusClient().query({
         collection_name: this.COLLECTION,
         filter: `userId == ${JSON.stringify(userId)}`,
         consistency_level: ConsistencyLevelEnum.Strong, timeout: 5000,
@@ -397,7 +403,7 @@ export class ResumeRAGService {
     await this.ensureCollection();
     try {
       const vector = await this.embedText(query);
-      const result = await this.client.search({
+      const result = await this.getMilvusClient().search({
         collection_name: this.COLLECTION,
         vector,
         limit,

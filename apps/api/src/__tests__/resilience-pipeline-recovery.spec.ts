@@ -15,6 +15,8 @@ import { ResumeRAGService } from '../modules/interview/services/resume-rag.servi
 import { LlmGatewayService } from '../modules/llm/llm.gateway.service';
 import { InterviewLifecycleController } from '../modules/interview/controllers/interview-lifecycle.controller';
 import { tenantContext } from '../modules/organizations/tenant-context';
+import { MilvusClient } from '@zilliz/milvus2-sdk-node';
+import { QuestionVectorIndexService } from '../modules/interview/services/question-vector-index.service';
 
 describe('Resilience & Pipeline Recovery Contracts', () => {
   const prevBackend = process.env.MEMORY_VECTOR_BACKEND;
@@ -22,6 +24,16 @@ describe('Resilience & Pipeline Recovery Contracts', () => {
   afterEach(() => {
     if (prevBackend === undefined) delete process.env.MEMORY_VECTOR_BACKEND;
     else process.env.MEMORY_VECTOR_BACKEND = prevBackend;
+  });
+
+  it('does not open Milvus SDK clients while API services are constructed', () => {
+    jest.clearAllMocks();
+    const config = new ConfigService({ qwen: { apiKey: 'test-only' } });
+
+    new ResumeRAGService(config);
+    new QuestionVectorIndexService(config, {} as any);
+
+    expect(MilvusClient).not.toHaveBeenCalled();
   });
 
   it('recognizes HTTP 400 Arrearage / insufficient_quota as permanent provider failure in LlmGatewayService', () => {

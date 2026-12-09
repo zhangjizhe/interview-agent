@@ -71,7 +71,7 @@ export interface RerankedQuestion extends QuestionItem {
 @Injectable()
 export class QuestionVectorIndexService {
   private readonly logger = new Logger(QuestionVectorIndexService.name);
-  private client: MilvusClient;
+  private client?: MilvusClient;
 
   /** v2 collection：支持混合检索 */
   protected get COLLECTION() { return tenantCollection('question_bank_v2'); }
@@ -84,15 +84,20 @@ export class QuestionVectorIndexService {
   private set initialized(value: boolean) { if (value) this.initializedCollections.add(this.COLLECTION); }
 
   constructor(private config: ConfigService, private llm: LlmGatewayService) {
-    const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
     const qwenKey = this.config.get<string>('qwen.apiKey');
-
-    this.client = new MilvusClient({ address: milvusUrl });
 
     // Rerank 用 DashScope API Key（和 Qwen 共用同一个 key）
     if (qwenKey) {
       this.rerankEnabled = true;
     }
+  }
+
+  private getMilvusClient(): MilvusClient {
+    if (!this.client) {
+      const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
+      this.client = new MilvusClient({ address: milvusUrl });
+    }
+    return this.client;
   }
 
   // ===== Collection 初始化 =====
@@ -105,11 +110,11 @@ export class QuestionVectorIndexService {
     const maxRetries = 10;
     for (let attempt = 0; attempt < maxRetries; attempt++) {
       try {
-        const has = await this.client.hasCollection({ collection_name: this.COLLECTION });
+        const has = await this.getMilvusClient().hasCollection({ collection_name: this.COLLECTION });
         if (!has.value) {
           await this.createV2Collection();
         } else {
-          await this.client.loadCollection({ collection_name: this.COLLECTION });
+          await this.getMilvusClient().loadCollection({ collection_name: this.COLLECTION });
           this.logger.log(`✅ Question bank v2 collection loaded`);
         }
         this.initialized = true;
@@ -142,7 +147,7 @@ export class QuestionVectorIndexService {
   private async createV2Collection() {
     try {
       // 1. 创建 schema
-      await this.client.createCollection({
+      await this.getMilvusClient().createCollection({
         collection_name: this.COLLECTION,
         fields: [
           { name: 'id', data_type: DataType.Int64, is_primary_key: true, autoID: true },
@@ -183,14 +188,14 @@ export class QuestionVectorIndexService {
 
       // 2. 创建索引
       // dense vector 索引
-      await this.client.createIndex({
+      await this.getMilvusClient().createIndex({
         collection_name: this.COLLECTION,
         field_name: 'vector',
         index_type: IndexType.AUTOINDEX,
         metric_type: MetricType.COSINE,
       });
       // sparse vector 索引（BM25 用 SPARSE_INVERTED_INDEX）
-      await this.client.createIndex({
+      await this.getMilvusClient().createIndex({
         collection_name: this.COLLECTION,
         field_name: 'sparse_bm25',
         index_type: 'SPARSE_INVERTED_INDEX' as any,
@@ -198,7 +203,7 @@ export class QuestionVectorIndexService {
       });
 
       // 3. 加载
-      await this.client.loadCollection({ collection_name: this.COLLECTION });
+      await this.getMilvusClient().loadCollection({ collection_name: this.COLLECTION });
       this.logger.log(`✅ Question bank v2 collection created (dense + BM25 hybrid)`);
     } catch (err: any) {
       this.logger.error(`createV2Collection failed: ${err.message}`);
@@ -228,7 +233,7 @@ export class QuestionVectorIndexService {
     let insertedIds: string[] = [];
     let completeAcknowledgement = false;
     try {
-      const result = await this.client.insert({
+      const result = await this.getMilvusClient().insert({
         collection_name: this.COLLECTION,
         timeout: 5000,
         data: items.map((item, i) => ({ ...item, vector: vectors[i], text: texts[i], createdAt: now })),
@@ -249,9 +254,9 @@ export class QuestionVectorIndexService {
       let rollbackConfirmed = false;
       if (insertedIds.length) {
         try {
-          this.assertWrite(await this.client.delete({ collection_name: this.COLLECTION, filter: `id in [${insertedIds.join(',')}]`, timeout: 5000 }));
+          this.assertWrite(await this.getMilvusClient().delete({ collection_name: this.COLLECTION, filter: `id in [${insertedIds.join(',')}]`, timeout: 5000 }));
           await this.flushConfirmed();
-          const remaining = await this.client.query({ collection_name: this.COLLECTION,
+          const remaining = await this.getMilvusClient().query({ collection_name: this.COLLECTION,
             consistency_level: ConsistencyLevelEnum.Strong, filter: `id in [${insertedIds.join(',')}]`,
             output_fields: ['id'], limit: 1, timeout: 5000 });
           this.assertWrite(remaining);
@@ -281,13 +286,13 @@ export class QuestionVectorIndexService {
 
   /** Bounded, Strong, paged snapshot; source collection is never mutated. */
   async readLegacySnapshot(): Promise<QuestionItem[]> {
-    const exists = await this.client.hasCollection({ collection_name: this.COLLECTION });
+    const exists = await this.getMilvusClient().hasCollection({ collection_name: this.COLLECTION });
     this.assertRpcSuccess(exists, 'snapshot collection');
     if (exists.value === false) return [];
     if (exists.value !== true) throw new ServiceUnavailableException('QUESTION_SNAPSHOT_UNCONFIRMED');
     await this.ensureCollection();
     const countRows = async () => {
-      const response = await this.client.query({ collection_name: this.COLLECTION, filter: '',
+      const response = await this.getMilvusClient().query({ collection_name: this.COLLECTION, filter: '',
         consistency_level: ConsistencyLevelEnum.Strong, output_fields: ['count(*)'], timeout: 5000 });
       this.assertRpcSuccess(response, 'snapshot count');
       const count = Number(response.data?.[0]?.['count(*)']);
@@ -298,7 +303,7 @@ export class QuestionVectorIndexService {
     const rows: QuestionItem[] = [];
     const primaryIds = new Set<string>();
     for (let offset = 0; offset < count; offset += 100) {
-      const response = await this.client.query({ collection_name: this.COLLECTION, filter: '', offset, limit: Math.min(100, count - offset),
+      const response = await this.getMilvusClient().query({ collection_name: this.COLLECTION, filter: '', offset, limit: Math.min(100, count - offset),
         consistency_level: ConsistencyLevelEnum.Strong, output_fields: ['id', 'questionId', 'position', 'level', 'category', 'question', 'answer', 'tags', 'createdAt'], timeout: 5000 });
       this.assertRpcSuccess(response, 'snapshot page');
       if (!Array.isArray(response.data) || response.data.length !== Math.min(100, count - offset)) throw new ServiceUnavailableException('QUESTION_SNAPSHOT_INCOMPLETE');
@@ -323,14 +328,14 @@ export class QuestionVectorIndexService {
     // Only flush is retried: Milvus can rate-limit it to one operation / 10s.
     // Never repeat insert or paid embeddings after an ambiguous outcome.
     while (Date.now() < deadline) {
-      result = await this.client.flush({ collection_names: [this.COLLECTION], timeout: 5000 });
+      result = await this.getMilvusClient().flush({ collection_names: [this.COLLECTION], timeout: 5000 });
       if (String(result?.status?.error_code) !== 'RateLimit') { this.assertWrite(result); break; }
       await new Promise(done => setTimeout(done, Math.min(10000, Math.max(0, deadline - Date.now()))));
     }
     this.assertWrite(result);
     const segmentIDs = Object.values(result.coll_segIDs || {}).flatMap((value: any) => value.data || []);
     while (Date.now() < deadline) {
-      const state = await this.client.getFlushState({ segmentIDs, timeout: 2000 });
+      const state = await this.getMilvusClient().getFlushState({ segmentIDs, timeout: 2000 });
       this.assertWrite(state);
       if (state.flushed) return;
       await new Promise(done => setTimeout(done, 250));
@@ -375,7 +380,7 @@ export class QuestionVectorIndexService {
       ];
 
       // 混合检索：dense + BM25 → RRF
-      const hybridResult = await this.client.hybridSearch({
+      const hybridResult = await this.getMilvusClient().hybridSearch({
         collection_name: this.COLLECTION,
         data: [
           // 语义路：dense vector
@@ -418,7 +423,7 @@ export class QuestionVectorIndexService {
       // insert. A dense-only fallback keeps newly imported questions searchable
       // instead of incorrectly returning an empty result set.
       if (results.length === 0) {
-        const denseResult = await this.client.search({
+        const denseResult = await this.getMilvusClient().search({
           collection_name: this.COLLECTION,
           vector,
           anns_field: 'vector',
@@ -505,7 +510,7 @@ export class QuestionVectorIndexService {
    * category/level matching, not a semantic retrieval quality claim. */
   async selectInitial(position: string, level: string, category: string): Promise<QuestionItem[]> {
     await this.ensureCollection();
-    const result = await this.client.query({
+    const result = await this.getMilvusClient().query({
       collection_name: this.COLLECTION,
       consistency_level: ConsistencyLevelEnum.Strong,
       filter: `category == "${escapeMilvusString(category)}" and level == "${escapeMilvusString(level)}"`,
@@ -528,7 +533,7 @@ export class QuestionVectorIndexService {
     await this.ensureCollection();
     try {
       const filter = position ? `position == "${escapeMilvusString(position)}"` : undefined;
-      const result = await this.client.query({
+      const result = await this.getMilvusClient().query({
         collection_name: this.COLLECTION,
         consistency_level: ConsistencyLevelEnum.Strong,
         filter,
@@ -559,12 +564,12 @@ export class QuestionVectorIndexService {
   async deleteQuestion(questionId: string): Promise<{ deleted: boolean }> {
     await this.ensureCollection();
     try {
-      const result = await this.client.delete({
+      const result = await this.getMilvusClient().delete({
         collection_name: this.COLLECTION,
         filter: `questionId == "${escapeMilvusString(questionId)}"`,
       });
       this.assertRpcSuccess(result, 'delete');
-      const remaining = await this.client.query({ collection_name: this.COLLECTION, consistency_level: ConsistencyLevelEnum.Strong,
+      const remaining = await this.getMilvusClient().query({ collection_name: this.COLLECTION, consistency_level: ConsistencyLevelEnum.Strong,
         filter: `questionId == "${escapeMilvusString(questionId)}"`, output_fields: ['questionId'], limit: 1 });
       this.assertRpcSuccess(remaining, 'delete verification');
       if (!Array.isArray(remaining.data) || remaining.data.length > 0) return { deleted: false };
