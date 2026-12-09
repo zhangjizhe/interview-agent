@@ -281,7 +281,22 @@ export class LlmGatewayService implements OnModuleInit, OnModuleDestroy {
    */
   private isPermanentProviderError(err: any): boolean {
     const status = err?.status ?? err?.statusCode ?? err?.response?.status;
-    return status === 401 || status === 402 || status === 403 || status === 404;
+    if (status === 401 || status === 402 || status === 403 || status === 404) {
+      return true;
+    }
+    const rawCode = String(
+      err?.code ?? err?.error?.code ?? err?.response?.data?.error?.code ?? '',
+    );
+    const rawMsg = String(err?.message ?? err?.error?.message ?? '');
+    // Aliyun DashScope / OpenAI 兼容网关常以 HTTP 400 返回欠费或账户不可用（如 Arrearage / insufficient_quota）
+    if (
+      /Arrearage|AccessDenied|insufficient_quota|AccountAbnormal|InvalidApiKey|billing_not_active/i.test(
+        `${rawCode} ${rawMsg}`,
+      )
+    ) {
+      return true;
+    }
+    return false;
   }
 
   /**

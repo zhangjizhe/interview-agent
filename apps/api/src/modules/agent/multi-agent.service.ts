@@ -314,6 +314,14 @@ export class MultiAgentService implements OnModuleInit, OnModuleDestroy {
           // 整个 stream 终止，前端看到 stream 中断 + 没有任何降级提示。
           // 兜底策略：catch → emit 降级消息（"回答超时 / 状态机死循环"） → 仍写 getState / reflection。
           let streamError: Error | null = null;
+          const emittedStages = new Set<string>();
+          const emitStageOnce = (stage: 'planning' | 'tool' | 'generating') => {
+            if (!emittedStages.has(stage)) {
+              emittedStages.add(stage);
+              queue.push({ kind: 'stage', stage });
+            }
+          };
+          emitStageOnce('planning');
           try {
             for await (const chunk of stream) {
               messageChunkCount++;
@@ -323,6 +331,11 @@ export class MultiAgentService implements OnModuleInit, OnModuleDestroy {
               const metadata = Array.isArray(tuple) ? tuple[1] : null;
               const node: string = metadata?.langgraph_node ?? '';
               const content = typeof message?.content === 'string' ? message.content : '';
+              if (node === 'executor' || node === 'tools') {
+                emitStageOnce('tool');
+              } else if (STREAM_WHITELIST.includes(node as any)) {
+                emitStageOnce('generating');
+              }
               // 调试日志：每个 chunk + 白名单判断
               this.logger.debug(
                 `[stream-v6] chunk #${messageChunkCount}: node=${node || '(empty)'}, content="${content.slice(0, 30)}${content.length > 30 ? '...' : ''}"`,
@@ -464,6 +477,10 @@ export class MultiAgentService implements OnModuleInit, OnModuleDestroy {
         if (queue.length > 0) {
           const item = queue.shift();
           if (item.kind === 'done') break;
+          if (item.kind === 'stage') {
+            yield { type: 'stage', stage: item.stage };
+            continue;
+          }
           yield {
             type: 'token',
             content: item.content,

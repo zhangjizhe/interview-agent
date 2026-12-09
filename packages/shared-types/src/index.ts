@@ -46,9 +46,17 @@ export interface Report {
   };
 }
 
+export type PipelineStageKey =
+  | 'recalling'
+  | 'reranking'
+  | 'planning'
+  | 'tool'
+  | 'generating';
+
 export interface AgentEvent {
   type:
     | 'token'
+    | 'stage'
     | 'tool_call'
     | 'tool_result'
     | 'done'
@@ -59,6 +67,8 @@ export interface AgentEvent {
     | 'searching'
     | 'recalling'
     | 'heartbeat';
+  stage?: PipelineStageKey;
+  label?: string;
   content?: string;
   toolName?: string;
   toolResult?: any;

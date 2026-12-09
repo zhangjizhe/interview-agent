@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import OpenAI from 'openai';
 import { MilvusClient, DataType, MetricType, IndexType, ConsistencyLevelEnum } from '@zilliz/milvus2-sdk-node';
@@ -5,7 +6,8 @@ import { ConfigService } from '@nestjs/config';
 import { ParsedResume } from './resume-parser.service';
 import { scrubPdfStructureNoise, isPdfStructureToken } from '../../../common/pdf-noise';
 import { LlmGatewayService } from '../../llm/llm.gateway.service';
-import { tenantContext } from '../../organizations/tenant-context';
+import { QdrantService } from '../../../infra/qdrant/qdrant.service';
+import { DEFAULT_ORGANIZATION_ID, tenantContext } from '../../organizations/tenant-context';
 
 /**
  * 简历 RAG 服务（lazy init）
@@ -24,12 +26,15 @@ export class ResumeRAGService {
   private client: MilvusClient;
   private embedder: OpenAI;
   private readonly COLLECTION = 'resumes';
+  private readonly QDRANT_COLLECTION = 'interview_resumes';
   private readonly VECTOR_DIM = 1024;
   private initialized = false;
+  private qdrantInitialized = false;
 
   constructor(
     private config: ConfigService,
     @Optional() private llmGateway?: LlmGatewayService,
+    @Optional() private qdrant?: QdrantService,
   ) {
     const milvusUrl = this.config.get<string>('milvus.url') || 'http://localhost:19530';
     const qwenKey = this.config.get<string>('qwen.apiKey');
@@ -37,6 +42,74 @@ export class ResumeRAGService {
 
     this.client = new MilvusClient({ address: milvusUrl, timeout: 5000 });
     this.embedder = new OpenAI({ apiKey: qwenKey, baseURL: qwenBase });
+  }
+
+  private useQdrant(): boolean {
+    if (!this.qdrant || typeof this.qdrant.getClient !== 'function' || !this.qdrant.getClient()) {
+      return false;
+    }
+    return (process.env.MEMORY_VECTOR_BACKEND || 'qdrant').trim().toLowerCase() === 'qdrant';
+  }
+
+  private currentOrgId(): string {
+    return tenantContext.getStore()?.organizationId || DEFAULT_ORGANIZATION_ID;
+  }
+
+  private async ensureQdrantCollection(): Promise<void> {
+    if (this.qdrantInitialized) return;
+    const qc = this.qdrant!.getClient();
+    const list = await qc.getCollections();
+    const exists = list.collections?.some((c) => c.name === this.QDRANT_COLLECTION);
+    if (!exists) {
+      await qc.createCollection(this.QDRANT_COLLECTION, {
+        vectors: { size: this.VECTOR_DIM, distance: 'Cosine' },
+      });
+    }
+    this.qdrantInitialized = true;
+  }
+
+  /**
+   * 当上游 Embedding 供应商欠费或不可用（如 400 Arrearage / 401 / 402 / 403）时，
+   * 生成确定性的 1024 维归一化字符 n-gram 向量兜底，确保简历上传与开场检索不因外部 Embedding 欠费而中断。
+   */
+  private buildDeterministicFallbackVector(text: string): number[] {
+    const vec = new Float64Array(this.VECTOR_DIM);
+    const clean = text.trim().slice(0, 2048);
+    for (let i = 0; i < clean.length; i++) {
+      const gram = clean.slice(i, Math.min(clean.length, i + 3));
+      const digest = createHash('sha256').update(gram).digest();
+      const idx = digest.readUInt16BE(0) % this.VECTOR_DIM;
+      const sign = (digest[2] & 1) === 0 ? 1 : -1;
+      vec[idx] += sign;
+    }
+    let norm = 0;
+    for (let i = 0; i < this.VECTOR_DIM; i++) norm += vec[i] * vec[i];
+    const scale = norm > 0 ? 1 / Math.sqrt(norm) : 0;
+    const out = new Array<number>(this.VECTOR_DIM);
+    for (let i = 0; i < this.VECTOR_DIM; i++) {
+      out[i] = scale > 0 ? vec[i] * scale : (i === 0 ? 1 : 0);
+    }
+    return out;
+  }
+
+  private async embedForQdrantWithFallback(text: string): Promise<{ vector: number[]; vectorSource: 'provider' | 'lexical-fallback' }> {
+    try {
+      const vector = await this.embedText(text);
+      return { vector, vectorSource: 'provider' };
+    } catch (err: any) {
+      const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+      const msg = `${err?.code || ''} ${err?.message || ''}`;
+      if (
+        status === 401 ||
+        status === 402 ||
+        status === 403 ||
+        /Arrearage|AccessDenied|insufficient_quota|InvalidApiKey|AccountAbnormal/i.test(msg)
+      ) {
+        this.logger.warn(`Embedding provider unavailable (${msg.slice(0, 120)}), falling back to deterministic lexical vector for Qdrant resume store`);
+        return { vector: this.buildDeterministicFallbackVector(text), vectorSource: 'lexical-fallback' };
+      }
+      throw err;
+    }
   }
 
   /**
@@ -97,6 +170,57 @@ export class ResumeRAGService {
    * rawText 段，并过滤掉 name/skills 里的 PDF 结构 token
    */
   async ingestResume(userId: string, position: string, parsed: ParsedResume): Promise<void> {
+    if (this.useQdrant()) {
+      await this.ensureQdrantCollection();
+      try {
+        const cleanName = isPdfStructureToken(parsed.name || '')
+          ? '未命名候选人'
+          : parsed.name || '未命名候选人';
+        const cleanSkills = (parsed.skills || []).filter((s) => !isPdfStructureToken(s));
+        const cleanExperience = (parsed.experience || []).filter((s) => !isPdfStructureToken(s));
+        const cleanProjects = (parsed.projects || []).filter((s) => !isPdfStructureToken(s));
+        const cleanRawText = scrubPdfStructureNoise(parsed.rawText || '');
+        const summary = `岗位: ${position}\n技能: ${cleanSkills.join('、') || '无'}\n经验: ${cleanExperience.slice(0, 3).join('; ')}\n项目: ${cleanProjects.slice(0, 2).join('、')}`;
+        const text = `${summary}\n\n${cleanRawText.slice(0, 1500)}`;
+        const { vector, vectorSource } = await this.embedForQdrantWithFallback(text);
+        const pointId = randomUUID();
+        const orgId = this.currentOrgId();
+        const payload = {
+          organizationId: orgId,
+          userId,
+          name: cleanName,
+          position,
+          summary,
+          skills: cleanSkills.join('、'),
+          createdAt: new Date().toISOString(),
+          vectorSource,
+        };
+        const qc = this.qdrant!.getClient();
+        await this.storageDeadline(
+          qc.upsert(this.QDRANT_COLLECTION, {
+            wait: true,
+            points: [{ id: pointId, vector, payload }],
+          }),
+        );
+        const verify = await this.storageDeadline(
+          qc.retrieve(this.QDRANT_COLLECTION, { ids: [pointId], with_payload: true }),
+        );
+        const actual = Array.isArray(verify) && verify.length === 1 ? (verify[0]?.payload as any) : undefined;
+        if (
+          !actual ||
+          actual.userId !== userId ||
+          actual.organizationId !== orgId ||
+          actual.summary !== summary
+        ) {
+          throw new Error('RESUME_STORAGE_UNCONFIRMED');
+        }
+        this.logger.log(`✅ Resume ingested into Qdrant for ${userId} (org=${orgId}, position=${position}, vec=${vectorSource})`);
+        return;
+      } catch (err) {
+        this.logger.error({ event: 'resume_storage_unconfirmed_qdrant' });
+        throw err;
+      }
+    }
     await this.ensureCollection();
     try {
       // 二次清洗：name / skills / summary 段可能含 PDF 元数据泄漏
@@ -166,6 +290,44 @@ export class ResumeRAGService {
     userId: string,
     limit = 3,
   ): Promise<Array<{ name?: string; position: string; summary: string; skills: string; createdAt: string; score?: number }>> {
+    if (this.useQdrant()) {
+      await this.ensureQdrantCollection();
+      try {
+        const orgId = this.currentOrgId();
+        const qc = this.qdrant!.getClient();
+        const res = await this.storageDeadline(
+          qc.scroll(this.QDRANT_COLLECTION, {
+            filter: {
+              must: [
+                { key: 'organizationId', match: { value: orgId } },
+                { key: 'userId', match: { value: userId } },
+              ],
+            },
+            with_payload: true,
+            limit: Math.max(limit * 4, 20),
+          }),
+        );
+        const points = Array.isArray(res?.points) ? res.points : [];
+        const cleaned = points.map((pt: any) => {
+          const r = pt.payload || {};
+          return {
+            name: isPdfStructureToken(r.name || '') ? undefined : r.name,
+            position: String(r.position || ''),
+            summary: scrubPdfStructureNoise(r.summary || ''),
+            skills: String(r.skills || '')
+              .split(/[、,，;；\s]+/)
+              .filter((s: string) => s && !isPdfStructureToken(s))
+              .join('、'),
+            createdAt: String(r.createdAt || ''),
+          };
+        });
+        cleaned.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        return cleaned.slice(0, limit);
+      } catch (err: any) {
+        this.logger.error(`Qdrant resume search failed: ${err.message}`);
+        throw err;
+      }
+    }
     await this.ensureCollection();
     try {
       const result = await this.storageDeadline(this.client.query({
@@ -204,6 +366,34 @@ export class ResumeRAGService {
     query: string,
     limit = 5,
   ): Promise<Array<{ userId: string; position: string; summary: string; skills: string; score: number }>> {
+    if (this.useQdrant()) {
+      await this.ensureQdrantCollection();
+      try {
+        const orgId = this.currentOrgId();
+        const { vector } = await this.embedForQdrantWithFallback(query);
+        const hits = await this.qdrant!.getClient().search(this.QDRANT_COLLECTION, {
+          vector,
+          limit,
+          filter: {
+            must: [
+              { key: 'organizationId', match: { value: orgId } },
+              { key: 'position', match: { value: position } },
+            ],
+          },
+          with_payload: true,
+        });
+        return (hits || []).map((h: any) => ({
+          userId: String(h.payload?.userId || ''),
+          position: String(h.payload?.position || ''),
+          summary: String(h.payload?.summary || ''),
+          skills: String(h.payload?.skills || ''),
+          score: typeof h.score === 'number' ? h.score : 0,
+        }));
+      } catch (err: any) {
+        this.logger.error(`Qdrant resume similar search failed: ${err.message}`);
+        throw err;
+      }
+    }
     await this.ensureCollection();
     try {
       const vector = await this.embedText(query);

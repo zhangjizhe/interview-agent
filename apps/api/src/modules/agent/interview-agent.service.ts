@@ -25,6 +25,7 @@ import {
 export interface AgentEvent {
   type:
     | 'token'
+    | 'stage'
     | 'tool_call'
     | 'tool_result'
     | 'done'
@@ -34,6 +35,8 @@ export interface AgentEvent {
     | 'thinking'
     | 'searching'
     | 'recalling';
+  stage?: 'recalling' | 'reranking' | 'planning' | 'tool' | 'generating';
+  label?: string;
   content?: string;
   toolName?: string;
   toolResult?: any;
@@ -238,7 +241,8 @@ export class InterviewAgentService {
         { role: 'user', content: userInput },
       ];
 
-      // ===== 给前端的"思考中"指示 =====
+      // ===== 给前端的安全阶段进度与思考指示 =====
+      yield { type: 'stage', stage: 'recalling' };
       yield { type: 'thinking', content: '正在召回长期记忆并构建上下文...' };
       yield {
         type: 'recalling',
@@ -322,6 +326,7 @@ export class InterviewAgentService {
         },
       });
 
+      yield { type: 'stage', stage: 'reranking' };
       yield {
         type: 'meta',
         engine: resolvedEngine,
@@ -332,6 +337,7 @@ export class InterviewAgentService {
       yield { type: 'thinking', content: '正在调用 LLM 生成面试官回复...' };
 
       if (useFastDual) {
+        yield { type: 'stage', stage: 'generating' };
         const fastDualStart = Date.now();
         let ttftMs: number | null = null;
         const fastDualSystemPrompt =
@@ -387,12 +393,15 @@ export class InterviewAgentService {
           ctx.userId,
           interviewContext,
         )) {
-          if (chunk.type === 'token' && chunk.content) {
+          if (chunk.type === 'stage' && chunk.stage) {
+            yield { type: 'stage', stage: chunk.stage };
+          } else if (chunk.type === 'token' && chunk.content) {
             fullResponse += chunk.content;
             yield { type: 'token', content: chunk.content };
           }
         }
       } else if (useDeepAgents) {
+        yield { type: 'stage', stage: 'generating' };
         // deepagents 接管（流式）
         const llmMessages = finalMessages.map((m) => ({
           role: m.role as 'system' | 'user' | 'assistant',
@@ -404,6 +413,7 @@ export class InterviewAgentService {
           yield { type: 'token', content: chunk };
         }
       } else {
+        yield { type: 'stage', stage: 'generating' };
         // 兜底：手写循环 - P0 接入：传 interviewId / userId / semanticCacheType
         for await (const chunk of this.llm.streamChat({
           messages: finalMessages,
@@ -423,6 +433,7 @@ export class InterviewAgentService {
 
       const needsSearch = toolNames.has('bocha_search') && this.detectSearchIntent(userInput, fullResponse);
       if (needsSearch) {
+        yield { type: 'stage', stage: 'tool' };
         yield { type: 'searching', detail: '正在调用 bocha_search 获取行业最新信息...' };
         yield { type: 'tool_call', toolName: 'bocha_search' };
         const searchResult = await this.bocha.execute({ query: userInput });

@@ -461,8 +461,37 @@ export class InterviewLifecycleController {
     // 而是显示聊天界面。COMPLETED 才返回 report 让前端展示报告。
     // 双层防御：后端是数据层（其他调用方也受益），前端是 UI 层（即使后端漏过滤也不显示）。
     const isCompleted = interview.status === 'COMPLETED';
+    let sessionSnapshot = interview.sessionSnapshot ?? null;
+    let recoveryStatus: 'OK' | 'UNRECOVERABLE_LEGACY' = 'OK';
+    if (!isCompleted && interview.status === 'IN_PROGRESS' && !sessionSnapshot && this.interviewLab?.bindSessionSnapshot) {
+      try {
+        const bound = await this.interviewLab.bindSessionSnapshot(req.user.userId, interviewId, {
+          requirePublished: false,
+        });
+        if (bound) {
+          sessionSnapshot = {
+            id: bound.id,
+            applicationId: bound.applicationId,
+            agentId: bound.agentId,
+            agentVersionId: bound.agentVersionId,
+            version: bound.version,
+            adapterId: bound.adapterId,
+            fingerprints: bound.fingerprints,
+            createdAt: bound.createdAt,
+          };
+        } else if (Array.isArray(interview.messages) && interview.messages.length > 0) {
+          recoveryStatus = 'UNRECOVERABLE_LEGACY';
+        }
+      } catch (err) {
+        if (err instanceof ConflictException) {
+          recoveryStatus = 'UNRECOVERABLE_LEGACY';
+        }
+      }
+    }
     return {
       ...interview,
+      sessionSnapshot,
+      recoveryStatus,
       resume: latest ? {
         name: latest.name || null,
         position: latest.position,

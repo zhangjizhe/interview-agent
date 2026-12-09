@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from './api';
 import {
   extractTeamSessionError,
@@ -78,8 +78,25 @@ export function AgentTeamWorkspace() {
   const [targetAgentId, setTargetAgentId] = useState('');
   const [initialInput, setInitialInput] = useState('候选人简历：10 年前端与 AI Agent 架构经验，熟悉 SSE、Redis 与多租户系统。');
   const [turnMessage, setTurnMessage] = useState('');
-  const [sessionIdInput, setSessionIdInput] = useState('');
+  const [sessionIdInput, setSessionIdInput] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('teamSessionId') || '';
+    } catch {
+      return '';
+    }
+  });
   const [afterSeq, setAfterSeq] = useState('0');
+
+  const syncTeamSessionUrl = (sid: string) => {
+    try {
+      const url = new URL(window.location.href);
+      if (sid) url.searchParams.set('teamSessionId', sid);
+      else url.searchParams.delete('teamSessionId');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // ignore non-browser env
+    }
+  };
 
   const [session, setSession] = useState<TeamSessionSnapshot | null>(null);
   const [events, setEvents] = useState<TeamStreamEventItem[]>([]);
@@ -202,6 +219,7 @@ export function AgentTeamWorkspace() {
       const created = requireTeamSessionReceipt(raw);
       setSession(created);
       setSessionIdInput(created.id);
+      syncTeamSessionUrl(created.id);
       setAfterSeq(String(created.checkpointSeq));
       if (created.status === 'FAILED') {
         const errDetail = extractTeamSessionError(created);
@@ -260,6 +278,7 @@ export function AgentTeamWorkspace() {
       const restored = requireTeamSessionReceipt(raw, { expectedId: sid });
       setSession(restored);
       setSessionIdInput(restored.id);
+      syncTeamSessionUrl(restored.id);
       setAfterSeq(String(restored.checkpointSeq));
       if (restored.status === 'FAILED') {
         const errDetail = extractTeamSessionError(restored);
@@ -276,6 +295,40 @@ export function AgentTeamWorkspace() {
       setBusy(false);
     }
   };
+
+  // F5 刷新自动恢复：若 URL 查询参数带有 teamSessionId，挂载时自动拉取 PG 检查点快照恢复现场
+  useEffect(() => {
+    let urlSid = '';
+    try {
+      urlSid = new URLSearchParams(window.location.search).get('teamSessionId')?.trim() || '';
+    } catch {
+      urlSid = '';
+    }
+    if (!urlSid) {
+      return () => {
+        syncTeamSessionUrl('');
+      };
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await api(`/agent-lab/team-sessions/${encodeURIComponent(urlSid)}`);
+        if (cancelled) return;
+        const restored = requireTeamSessionReceipt(raw, { expectedId: urlSid });
+        setSession(restored);
+        setSessionIdInput(restored.id);
+        setAfterSeq(String(restored.checkpointSeq));
+        const historyCount = Array.isArray(restored.history) ? restored.history.length : 0;
+        setNotice(`已自动恢复刷新前会话 ${restored.id}（检查点 #${restored.checkpointSeq}，共 ${historyCount} 条记录）`);
+      } catch {
+        // URL 中的历史 sessionId 若已无权或不存在，保留输入框由用户手动处理
+      }
+    })();
+    return () => {
+      cancelled = true;
+      syncTeamSessionUrl('');
+    };
+  }, []);
 
   const handleReplayRedisEvents = async () => {
     const sid = sessionIdInput.trim() || session?.id;

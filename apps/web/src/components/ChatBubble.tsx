@@ -1,10 +1,16 @@
 import { memo } from 'react';
-import { User as UserIcon, Loader2, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { User as UserIcon, Loader2, ThumbsUp, ThumbsDown, CheckCircle2 } from 'lucide-react';
+
+export interface PipelineStageBadge {
+  stage: string;
+  label: string;
+}
 
 interface ChatBubbleProps {
   role: 'user' | 'assistant';
   content: string;
   streaming?: boolean;
+  stages?: PipelineStageBadge[];
   feedback?: 'UP' | 'DOWN' | null;
   onFeedback?: (rating: 'UP' | 'DOWN') => void;
 }
@@ -13,11 +19,13 @@ export const ChatBubble = memo(function ChatBubble({
   role,
   content,
   streaming,
+  stages,
   feedback,
   onFeedback,
 }: ChatBubbleProps) {
   const isUser = role === 'user';
-  const showThinkingPlaceholder = streaming && !content;
+  const hasStages = !isUser && Array.isArray(stages) && stages.length > 0;
+  const showThinkingPlaceholder = streaming && !content && !hasStages;
   const showFeedbackActions = !isUser && !streaming && Boolean(content) && Boolean(onFeedback);
 
   return (
@@ -41,6 +49,44 @@ export const ChatBubble = memo(function ChatBubble({
             : 'is-assistant bg-white border border-slate-200 text-slate-900'
         }`}
       >
+        {hasStages && streaming && (
+          <div
+            role="status"
+            aria-label="思考与检索进度"
+            className="mb-2 rounded-md bg-slate-50 border border-slate-200/80 px-2.5 py-2 text-xs text-slate-600 space-y-1"
+          >
+            {stages!.map((item, idx) => {
+              const isCurrent = idx === stages!.length - 1 && !content;
+              return (
+                <div key={item.stage} className="flex items-center gap-1.5">
+                  {isCurrent ? (
+                    <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin flex-shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                  )}
+                  <span className={isCurrent ? 'font-medium text-slate-800' : 'text-slate-500'}>
+                    {item.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {hasStages && !streaming && Boolean(content) && (
+          <details className="mb-1.5 text-xs text-slate-400">
+            <summary className="cursor-pointer select-none hover:text-slate-600">
+              已完成 {stages!.length} 步检索与推理
+            </summary>
+            <div className="mt-1 pl-2 border-l-2 border-slate-200 space-y-0.5 text-slate-500">
+              {stages!.map((item) => (
+                <div key={item.stage} className="flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600 flex-shrink-0" />
+                  <span>{item.label}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
         {showThinkingPlaceholder ? (
           <span className="inline-flex items-center gap-2 text-slate-500">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

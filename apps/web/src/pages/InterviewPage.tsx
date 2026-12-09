@@ -53,6 +53,10 @@ export function InterviewPage() {
   const streaming = useInterviewStore((s) => s.streaming);
   const reconnecting = useInterviewStore((s) => s.reconnecting);
   const streamError = useInterviewStore((s) => s.error);
+  const agentEvents = useInterviewStore((s) => s.agentEvents);
+  const stageBadges = agentEvents
+    .filter((e) => e.type === 'stage' && e.stage && e.label)
+    .map((e) => ({ stage: String(e.stage), label: String(e.label) }));
   useEffect(() => { useInterviewStore.getState().setError(null); }, [interviewId]);
   const hitlPending = useInterviewStore((s) => s.hitlPending);
   const setHitlPending = useInterviewStore((s) => s.setHitlPending);
@@ -71,8 +75,10 @@ export function InterviewPage() {
 
   const { send } = useInterviewStream(interviewId);
   const [questionState, setQuestionState] = useState<{ sessionId?: string; question: PresentedQuestion | null }>({ question: null });
+  const [recoveryState, setRecoveryState] = useState<{ sessionId?: string; status: 'OK' | 'UNRECOVERABLE_LEGACY' }>({ status: 'OK' });
+  const isUnrecoverableLegacy = recoveryState.sessionId === interviewId && recoveryState.status === 'UNRECOVERABLE_LEGACY';
   const currentQuestion = questionState.sessionId === interviewId ? questionState.question : null;
-  const canAnswer = currentQuestion?.state === 'OPEN';
+  const canAnswer = currentQuestion?.state === 'OPEN' && !isUnrecoverableLegacy;
 
   const roomRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -224,6 +230,10 @@ export function InterviewPage() {
         if (typeof data?.resumeConfirmed === 'boolean') {
           setResumeConfirmed(data.resumeConfirmed);
         }
+        setRecoveryState({
+          sessionId: interviewId,
+          status: data?.recoveryStatus === 'UNRECOVERABLE_LEGACY' ? 'UNRECOVERABLE_LEGACY' : 'OK',
+        });
         setQuestionState({ sessionId: interviewId, question: data?.questionProtocol === 'presentation/v1' ? readPresentedQuestion(data.currentQuestion) : null });
         if (current()) setHistoryPhase('ready');
       } catch (err) {
@@ -232,6 +242,57 @@ export function InterviewPage() {
       }
     })();
   }, [interviewId, navigate, setMessages, setReport, setResume, setResumeConfirmed, setInterviewStatus]);
+
+  // 弱网半途断流 / F5 刷新重进恢复：当服务端最后一轮仍在后台生成（PROCESSING）时，
+  // 每 2.5 秒自动轮询同步（上限 12 次 = 30 秒），生成落库后自动渲染最新回复并解锁下一题。
+  useEffect(() => {
+    if (
+      !interviewId ||
+      streaming ||
+      isReadOnly ||
+      isUnrecoverableLegacy ||
+      currentQuestion?.state !== 'PROCESSING'
+    ) {
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    const timer = setInterval(async () => {
+      if (cancelled || useInterviewStore.getState().streaming) return;
+      attempts += 1;
+      if (attempts > 12) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/interview/${interviewId}`);
+        const data = await safeJson(res);
+        if (cancelled || useInterviewStore.getState().streaming) return;
+        if (!res.ok || data?.questionProtocol !== 'presentation/v1') return;
+        const nextQuestion = readPresentedQuestion(data.currentQuestion);
+        if (Array.isArray(data.messages)) {
+          setMessages(
+            data.messages.map((m: any) => ({
+              role: m.role,
+              content: m.content,
+              streaming: false,
+            })),
+          );
+        }
+        if (data.status) setInterviewStatus(data.status);
+        setQuestionState({ sessionId: interviewId, question: nextQuestion });
+        if (nextQuestion?.state !== 'PROCESSING') {
+          clearInterval(timer);
+        }
+      } catch {
+        // 保持安静重试，不打断界面
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [interviewId, streaming, isReadOnly, isUnrecoverableLegacy, currentQuestion?.state, setMessages, setInterviewStatus]);
 
   // 把 scrollRef 和 pullRef 指向同一个节点
   useEffect(() => {
@@ -854,6 +915,21 @@ export function InterviewPage() {
               )}
 
               <div className="room-thread">
+                {isUnrecoverableLegacy && (
+                  <div role="alert" className="room-banner warning">
+                    <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                    <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                      <span>这场旧面试没有会话快照，无法继续；请新开一场。</span>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/practice')}
+                        className="studio-button primary text-xs px-3 py-1"
+                      >
+                        新开一场
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {isReadOnly && (
                   <div className="room-banner warning">
                     <Lock className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -881,6 +957,7 @@ export function InterviewPage() {
                     role={msg.role}
                     content={msg.content}
                     streaming={msg.streaming}
+                    stages={msg.role === 'assistant' && i === messages.length - 1 ? stageBadges : undefined}
                     feedback={messageFeedback[i] ?? null}
                     onFeedback={
                       msg.role === 'assistant' && interviewId && !isReadOnly

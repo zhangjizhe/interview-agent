@@ -29,11 +29,18 @@ const interviewAgentVersion = {
   version: INTERVIEW_AGENT_VERSION,
   systemPrompt:
     '当前版本由 InterviewAgentService 根据岗位、职级、候选人上下文和题库动态构建面试官提示词。',
-  modelConfig: {
-    provider: 'qwen',
-    model: 'qwen-plus',
-    fallbackProvider: 'deepseek',
-  },
+  modelConfig:
+    process.env.LLM_PRIMARY_PROVIDER?.trim().toLowerCase() === 'qwen'
+      ? {
+          provider: 'qwen',
+          model: 'qwen-plus',
+          fallbackProvider: 'deepseek',
+        }
+      : {
+          provider: 'deepseek',
+          model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+          fallbackProvider: 'qwen',
+        },
   runtimeConfig: {
     adapter: 'interview-multi-agent',
     engine: 'multi',

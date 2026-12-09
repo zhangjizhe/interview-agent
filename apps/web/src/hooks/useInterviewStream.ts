@@ -183,7 +183,21 @@ export function useInterviewStream(sessionId?: string): UseInterviewStreamReturn
                 if (event.type === 'token' && event.content) {
                   store.appendToLastMessage(event.content);
                   store.forceRender(); // 关键：每次 token 都强制重渲染
+                } else if (event.type === 'stage' && event.stage) {
+                  const existing = useInterviewStore.getState().agentEvents;
+                  if (!existing.some((item) => item.type === 'stage' && item.stage === event.stage)) {
+                    store.appendAgentEvent({ type: 'stage', stage: event.stage, label: event.label });
+                    store.forceRender();
+                  }
                 } else if (event.type === 'error') {
+                  // 若弱网重连时服务端上一轮仍在后台生成（claim.state === 'pending'），
+                  // 不弹红色硬报错，交由外层 GET /api/interview/:id 进入 PROCESSING 自动轮询同步最新结果。
+                  if (typeof event.error === 'string' && event.error.includes('正在处理中')) {
+                    store.finalizeLastMessage();
+                    store.setStreaming(false);
+                    store.forceRender();
+                    return;
+                  }
                   store.setError(event.error || 'LLM 调用失败');
                   store.finalizeLastMessage();
                   store.setStreaming(false);
