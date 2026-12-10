@@ -6,22 +6,51 @@ const { PrismaClient } = product('@prisma/client');
 assert.equal(process.env.DATABASE_URL, 'postgresql://postgres@fixture-pg:5432/fixture');
 const file = '/tmp/fixture-policy-browser.json';
 const prisma = new PrismaClient();
-const { MilvusClient, ConsistencyLevelEnum } = product('@zilliz/milvus2-sdk-node');
 const resumeMarker = 'Synthetic confirmation race';
-async function resumeClient() {
-  assert.equal(process.env.MILVUS_URL, 'http://fixture-milvus:19530');
-  return new MilvusClient({ address: process.env.MILVUS_URL });
+const QDRANT_COLLECTION = 'interview_resumes';
+async function qdrantRequest(method, path, body) {
+  assert.equal(process.env.QDRANT_URL, 'http://fixture-qdrant:6333');
+  const response = await fetch(`${process.env.QDRANT_URL}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5000),
+  });
+  const text = await response.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { json = { raw: text }; }
+  return { ok: response.ok, status: response.status, json };
+}
+async function ensureResumeCollection() {
+  const existing = await qdrantRequest('GET', `/collections/${QDRANT_COLLECTION}`);
+  if (existing.ok) return;
+  assert.equal(existing.status, 404);
+  const created = await qdrantRequest('PUT', `/collections/${QDRANT_COLLECTION}`, { vectors: { size: 1024, distance: 'Cosine' } });
+  assert.equal(created.ok, true);
+}
+async function scrollResumes(filter) {
+  await ensureResumeCollection();
+  const result = await qdrantRequest('POST', `/collections/${QDRANT_COLLECTION}/points/scroll`, {
+    filter, with_payload: true, limit: 10,
+  });
+  assert.equal(result.ok, true);
+  const points = result.json?.result?.points;
+  assert.ok(Array.isArray(points));
+  return points.map(point => ({ id: point.id, ...(point.payload || {}) }));
+}
+async function deleteResumes(filter) {
+  await ensureResumeCollection();
+  const result = await qdrantRequest('POST', `/collections/${QDRANT_COLLECTION}/points/delete?wait=true`, { filter });
+  assert.equal(result.ok, true);
 }
 async function removeResume() {
-  const client = await resumeClient();
-  try {
-    const result = await client.deleteEntities({ collection_name: 'resumes', filter: `userId == "fixture-ci-owner" and name == "${resumeMarker}"` });
-    assert.equal(result.status.error_code, 'Success');
-    const read = await client.query({ collection_name: 'resumes', filter: `userId == "fixture-ci-owner" and name == "${resumeMarker}"`, output_fields: ['id'], consistency_level: ConsistencyLevelEnum.Strong });
-    assert.equal(read.status.error_code, 'Success');
-    assert.ok(Array.isArray(read.data));
-    assert.equal(read.data.length, 0);
-  } finally { await client.closeConnection(); }
+  const filter = { must: [
+    { key: 'userId', match: { value: 'fixture-ci-owner' } },
+    { key: 'name', match: { value: resumeMarker } },
+  ] };
+  await deleteResumes(filter);
+  const rows = await scrollResumes(filter);
+  assert.equal(rows.length, 0);
 }
 async function stats() {
   const r = await fetch('http://127.0.0.1:3335/fixture/stats', { signal: AbortSignal.timeout(5000) });
@@ -60,17 +89,10 @@ async function resumeUploadControl(mode) {
     assert.equal(failedLedger.length, 1); assert.equal(failedLedger[0].type, 'LLM_CALL'); assert.equal(failedLedger[0].units, 1);
     return { stats: current };
   }
-  const client = await resumeClient();
-  try {
-    const filter = `userId == ${JSON.stringify(state.userId)}`;
-    if (mode === 'resume-upload-cleanup') {
-      const removed = await client.deleteEntities({ collection_name: 'resumes', filter, timeout: 5000 });
-      assert.equal(removed.status.error_code, 'Success');
-    }
-    const read = await client.query({ collection_name: 'resumes', filter, timeout: 5000, consistency_level: ConsistencyLevelEnum.Strong,
-      output_fields: ['id', 'userId', 'name', 'position', 'summary', 'skills', 'createdAt'], limit: 10 });
-    assert.equal(read.status.error_code, 'Success'); assert.ok(Array.isArray(read.data));
-    if (mode === 'resume-upload-inspect') return { rows: read.data, stats: current };
+  const filter = { must: [{ key: 'userId', match: { value: state.userId } }] };
+  if (mode === 'resume-upload-cleanup') await deleteResumes(filter);
+    const rows = await scrollResumes(filter);
+    if (mode === 'resume-upload-inspect') return { rows, stats: current };
     if (mode === 'resume-upload-read') {
       const ledger = await prisma.usageLedger.findMany({ where: { userId: state.userId } });
       // 2 metered embeddings (1 failed + 1 confirmed upload) + 1-2 chat reservations
@@ -83,10 +105,9 @@ async function resumeUploadControl(mode) {
       assert.equal(await prisma.run.count(), state.runs);
       state.verified = true; state.expected = expected;
       fs.writeFileSync(file, JSON.stringify(saved), { mode: 0o600 });
-      return { rows: read.data, stats: current, ledger: ledger.length };
+      return { rows, stats: current, ledger: ledger.length };
     }
-    assert.equal(mode, 'resume-upload-cleanup'); assert.equal(read.data.length, 0);
-  } finally { await client.closeConnection(); }
+    assert.equal(mode, 'resume-upload-cleanup'); assert.equal(rows.length, 0);
   // No model counters are reset. Accept only previously verified exact deltas.
   let verificationFailure;
   try { assert.ok(state.verified); assert.deepEqual(current, state.expected); } catch (error) { verificationFailure = error; }
@@ -304,14 +325,24 @@ async function unknownControl(mode) {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     saved.confirmationResume = true;
     fs.writeFileSync(file, JSON.stringify(saved), { mode: 0o600 });
-    const client = await resumeClient();
-    try {
-      const result = await client.insert({ collection_name: 'resumes', data: [{ vector: Array.from({ length: 1024 }, (_, i) => i === 0 ? 1 : 0), userId: 'fixture-ci-owner', name: resumeMarker, position: 'Synthetic engineer', summary: 'Synthetic confirmation fixture only', skills: 'Testing', createdAt: new Date().toISOString() }] });
-      assert.equal(result.status.error_code, 'Success');
-      assert.equal(Number(result.insert_cnt), 1);
-      const flushed = await client.flushSync({ collection_names: ['resumes'] });
-      assert.equal(flushed.status.error_code, 'Success');
-    } finally { await client.closeConnection(); }
+    const owner = await prisma.user.findUniqueOrThrow({ where: { id: 'fixture-ci-owner' } });
+    await ensureResumeCollection();
+    const inserted = await qdrantRequest('PUT', `/collections/${QDRANT_COLLECTION}/points?wait=true`, {
+      points: [{
+        id: require('node:crypto').randomUUID(),
+        vector: Array.from({ length: 1024 }, (_, i) => i === 0 ? 1 : 0),
+        payload: {
+          organizationId: owner.organizationId,
+          userId: 'fixture-ci-owner',
+          name: resumeMarker,
+          position: 'Synthetic engineer',
+          summary: 'Synthetic confirmation fixture only',
+          skills: 'Testing',
+          createdAt: new Date().toISOString(),
+        },
+      }],
+    });
+    assert.equal(inserted.ok, true);
     await prisma.interview.update({ where: { id: saved.interviewId }, data: { resumeConfirmed: false } });
     console.log(JSON.stringify({ interviewId: saved.interviewId, alternateId: saved.alternateId }));
   } else {
