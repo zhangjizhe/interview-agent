@@ -73,8 +73,10 @@ await completeEmailLogin(page, { userId: 'fixture-ci-admin', password: 'isolated
   await page.getByRole('button', { name: '查看运行输入与最终输出（过滤后的业务内容）', exact: true }).click();
   await textContains('fixture-response:browser-ci-check');
   await textContains('model.end');
-  assert.match(await page.locator('body').innerText(), /COMPLETED/);
-  assert.doesNotMatch(await page.locator('body').innerText(), /估算费用：\s*未知/);
+  // Draft tests are queued. model.end can be persisted before the run row is marked COMPLETED,
+  // and the builder status query refreshes about every 1.5s. Wait for the terminal status.
+  await page.getByText(/状态：COMPLETED/).first().waitFor({ timeout: 20000 });
+  await page.getByText(/估算费用：\s*(?!未知)/).first().waitFor({ timeout: 20000 });
   const reused = await verifyBuilderStartContext(page, context, url);
   assert.equal(reused.reused, true);
   await textContains('已读取原运行，不重复调用模型。');
