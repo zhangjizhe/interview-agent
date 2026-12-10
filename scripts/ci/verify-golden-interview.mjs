@@ -55,7 +55,23 @@ try {
   assert.equal(frames.at(-1), '[DONE]', 'successful candidate stream must finish');
   const events = frames.filter(line => line !== '[DONE]').map(JSON.parse);
   assert.ok(events.some(event => event.type === 'token' && event.content)); assert.ok(!events.some(event => event.type === 'error'));
-  assert.ok(events.every(event => ['heartbeat', 'token'].includes(event.type)), 'no internal graph event exposure');
+  // Candidate-visible pipeline stages are allowlisted by 174a28c (recalling/reranking/planning/tool/generating).
+  // toCandidateStreamEvent emits only { type:'stage', stage, label } with a fixed safe label and drops prompt/content.
+  const candidateStages = new Set(['recalling', 'reranking', 'planning', 'tool', 'generating']);
+  const candidateStageLabels = {
+    recalling: '记忆与题库向量召回',
+    reranking: '候选知识粗排与精排筛选',
+    planning: '意图路由与任务规划',
+    tool: '调用 Tool / MCP 外部能力',
+    generating: '面试官推理与流式输出',
+  };
+  const stageKeys = new Set(['type', 'stage', 'label']);
+  assert.ok(events.every(event => {
+    if (event.type === 'heartbeat' || event.type === 'token') return Object.keys(event).every(key => key === 'type' || (event.type === 'token' && key === 'content'));
+    if (event.type !== 'stage' || !candidateStages.has(event.stage)) return false;
+    if (!Object.keys(event).every(key => stageKeys.has(key))) return false;
+    return event.label === candidateStageLabels[event.stage];
+  }), 'no internal graph event exposure');
   const messages = await prisma.message.findMany({ where: { interviewId } });
   assert.equal(messages.filter(message => message.clientMessageId === messageId).length, 1);
   const candidate = messages.find(message => message.clientMessageId === messageId);

@@ -13,6 +13,7 @@ import { ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ResumeRAGService } from '../modules/interview/services/resume-rag.service';
 import { LlmGatewayService } from '../modules/llm/llm.gateway.service';
+import { DeepseekProvider } from '../modules/llm/providers/deepseek.provider';
 import { InterviewLifecycleController } from '../modules/interview/controllers/interview-lifecycle.controller';
 import { tenantContext } from '../modules/organizations/tenant-context';
 
@@ -129,5 +130,63 @@ describe('Resilience & Pipeline Recovery Contracts', () => {
 
     const res = await controller.getInterview('iv-legacy-1', { user: { userId: 'u-1' } });
     expect(res.recoveryStatus).toBe('UNRECOVERABLE_LEGACY');
+  });
+
+  it('retries DeepseekProvider streamChat transparently on pre-first-byte 503 upstream_busy and never retries after emitting', async () => {
+    const provider = new DeepseekProvider(
+      new ConfigService({ deepseek: { apiKey: 'test-key', baseUrl: 'https://example.invalid/v1', model: 'deepseek-test' } }),
+    );
+    provider['sleep'] = jest.fn(async () => undefined);
+    const busyErr = Object.assign(new Error('The service is busy right now'), {
+      status: 503,
+      error: { code: 'upstream_busy', retry_after_s: 2 },
+    });
+
+    let calls = 0;
+    provider['client'] = {
+      chat: {
+        completions: {
+          create: jest.fn(async () => {
+            calls += 1;
+            if (calls === 1) throw busyErr;
+            return (async function* () {
+              yield { choices: [{ delta: { content: '第一段' }, finish_reason: null }] };
+              yield { choices: [{ delta: { content: '第二段' }, finish_reason: 'stop' }] };
+            })();
+          }),
+        },
+      },
+    } as any;
+
+    const chunks: string[] = [];
+    for await (const c of provider.streamChat({ messages: [{ role: 'user', content: 'hi' }] })) {
+      if (c.content) chunks.push(c.content);
+    }
+    expect(calls).toBe(2);
+    expect(provider['sleep']).toHaveBeenCalledWith(2000);
+    expect(chunks.join('')).toBe('第一段第二段');
+
+    // Once a token has emitted, mid-stream 503 must NOT retry or duplicate tokens
+    let midCalls = 0;
+    provider['client'] = {
+      chat: {
+        completions: {
+          create: jest.fn(async () => {
+            midCalls += 1;
+            return (async function* () {
+              yield { choices: [{ delta: { content: '半截' }, finish_reason: null }] };
+              throw busyErr;
+            })();
+          }),
+        },
+      },
+    } as any;
+
+    await expect(async () => {
+      for await (const _c of provider.streamChat({ messages: [{ role: 'user', content: 'hi' }] })) {
+        // consume
+      }
+    }).rejects.toThrow(/busy/);
+    expect(midCalls).toBe(1);
   });
 });

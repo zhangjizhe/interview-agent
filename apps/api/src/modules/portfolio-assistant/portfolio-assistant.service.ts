@@ -55,7 +55,7 @@ export class PortfolioAssistantService {
     const runtime = validateConfiguredVersion(version);
     const model = version.modelConfig as any;
     const guide = version.systemPrompt === PORTFOLIO_GUIDE_PROMPT;
-    if (runtime.adapter !== 'single-agent-v1' || runtime.maxEstimatedCostCny > 0.05 || runtime.maxDurationMs > 30000
+    if (runtime.adapter !== 'single-agent-v1' || runtime.maxEstimatedCostCny > 0.05 || runtime.maxDurationMs > 50000
       || (guide && model.responseFormat !== 'json_object') || model.maxTokens > (guide ? 1536 : 512) || model.temperature > 0.3 || (!guide && version.systemPrompt !== PORTFOLIO_SELECTOR_PROMPT)) {
       throw new ServiceUnavailableException('作品集助手版本不符合只读公开资料合同');
     }
@@ -178,7 +178,8 @@ export class PortfolioAssistantService {
       if (actual.requestHash !== requestHash) throw new ConflictException('requestKey已用于不同问题或资料版本；不会自动重跑');
       const run = await this.ensureEnqueued(actual, actor);
       return { contractVersion: PORTFOLIO_CONTRACT, status: run?.status === 'RUNNING' ? 'RUNNING' : 'PENDING',
-        ticket: this.ticket(actual.nonce, binding), reused: Number(admission[0]) === 0, pollAfterMs: 1500 };
+        ticket: this.ticket(actual.nonce, binding), reused: Number(admission[0]) === 0, pollAfterMs: 1500,
+        candidateSources: actual.documents.map(({ title, href }) => ({ title, href })) };
     }));
   }
 
