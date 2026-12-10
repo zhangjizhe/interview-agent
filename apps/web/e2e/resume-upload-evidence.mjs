@@ -7,9 +7,9 @@ export async function verifyResumeUpload(page, control) {
   const origin = 'http://localhost:5177';
   const api = process.env.LAB_FIXTURE_API_CONTAINER;
   assert.match(api || '', /^interview-built-check-\d+-api$/);
-  const milvus = api.replace(/-api$/, '-milvus');
-  const inspect = JSON.parse(execFileSync('docker', ['inspect', milvus], { encoding: 'utf8', timeout: 10000 }))[0];
-  assert.equal(inspect.Name, `/${milvus}`);
+  const qdrant = api.replace(/-api$/, '-qdrant');
+  const inspect = JSON.parse(execFileSync('docker', ['inspect', qdrant], { encoding: 'utf8', timeout: 10000 }))[0];
+  assert.equal(inspect.Name, `/${qdrant}`);
   assert.deepEqual(Object.keys(inspect.NetworkSettings.Networks), [api.replace(/-api$/, '')]);
   const otherToken = await page.evaluate(() => { try { const s = JSON.parse(localStorage.getItem('ia_auth_session_v1') || 'null'); if (s?.session?.accessToken) return s.session.accessToken; } catch {} return localStorage.getItem('ia_access_token'); }); assert.ok(otherToken);
   let prepared = false, paused = false, context, primary;
@@ -35,7 +35,7 @@ export async function verifyResumeUpload(page, control) {
     let uploads = 0;
     candidate.on('request', request => { if (request.url() === `${origin}/api/interview/upload-resume` && request.method() === 'POST') uploads++; });
     paused = true; // A command timeout can leave the daemon action applied.
-    execFileSync('docker', ['pause', milvus], { timeout: 10000 });
+    execFileSync('docker', ['pause', qdrant], { timeout: 10000 });
     let failedAt;
     try {
       const reply = candidate.waitForResponse(r => r.url() === `${origin}/api/interview/upload-resume` && r.request().method() === 'POST', { timeout: 20000 }); reply.catch(() => undefined);
@@ -47,7 +47,7 @@ export async function verifyResumeUpload(page, control) {
       await candidate.getByRole('alert').filter({ hasText: unknown }).waitFor();
       assert.equal(await candidate.getByRole('status').filter({ hasText: '简历已解析并保存到个人简历库' }).count(), 0);
       assert.equal(uploads, 1); controlJson('resume-upload-failure');
-    } finally { execFileSync('docker', ['unpause', milvus], { timeout: 10000 }); paused = false; }
+    } finally { execFileSync('docker', ['unpause', qdrant], { timeout: 10000 }); paused = false; }
     // A timed-out insert is unknown, not evidence of absence. Inspect it first.
     const uncertain = controlJson('resume-upload-inspect');
     assert.ok(uncertain.rows.length <= 1); assert.ok(uncertain.rows.every(row => row.userId === fixture.userId));
@@ -73,7 +73,7 @@ export async function verifyResumeUpload(page, control) {
     assert.equal(matches.length, 1); const actual = matches[0];
     assert.equal(actual.userId, fixture.userId); assert.equal(actual.name, parsed.name || '未命名候选人');
     assert.equal(actual.position, fixture.position); assert.equal(actual.skills, parsed.skills.join('、'));
-    assert.match(String(actual.id), /^\d+$/); assert.ok(Number.isFinite(Date.parse(actual.createdAt)));
+    assert.match(String(actual.id), /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i); assert.ok(Number.isFinite(Date.parse(actual.createdAt)));
     // Public reads intentionally scrub line-edge whitespace; raw Strong payload
     // was asserted above. This fixture has no parsed experience/projects.
     assert.deepEqual(parsed.experience, []); assert.deepEqual(parsed.projects, []);
@@ -96,11 +96,11 @@ export async function verifyResumeUpload(page, control) {
     await candidate.getByRole('heading', { name: '已保存的简历', exact: true }).waitFor();
     const denied = await context.request.get(`${origin}/api/interview/resumes/${fixture.userId}`, { headers: { Authorization: `Bearer ${otherToken}` } });
     assert.equal(denied.status(), 400); assert.ok(!(await denied.text()).includes(publicSummary));
-    console.log('PASS resume upload: actual TXT unknown503 after private Milvus pause, explicit storage inspection then confirmed201/Strong owner+payload read; reload/relogin and other-user refusal, exactly two uploads, embedding+2/chat+1/LLM_CALL+1 synthetic work, no external model');
+    console.log('PASS resume upload: actual TXT unknown503 after private Qdrant pause, explicit storage inspection then confirmed201/Strong owner+payload read; reload/relogin and other-user refusal, exactly two uploads, embedding+2/chat+1/LLM_CALL+1 synthetic work, no external model');
   } catch (error) { primary = error; throw error; }
   finally {
     const errors = [];
-    if (paused) { try { execFileSync('docker', ['unpause', milvus], { timeout: 10000 }); } catch (error) { errors.push(error); } }
+    if (paused) { try { execFileSync('docker', ['unpause', qdrant], { timeout: 10000 }); } catch (error) { errors.push(error); } }
     try { await context?.close(); } catch (error) { errors.push(error); }
     if (prepared) { try { controlJson('resume-upload-cleanup'); } catch (error) { errors.push(error); } }
     if (errors.length) throw new AggregateError([...(primary ? [primary] : []), ...errors], 'Resume upload fixture cleanup failed');

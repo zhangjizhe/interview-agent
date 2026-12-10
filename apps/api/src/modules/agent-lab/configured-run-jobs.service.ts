@@ -43,6 +43,12 @@ export class ConfiguredRunJobsService implements OnModuleInit, OnModuleDestroy {
         budget: { maxToolCalls: configuredToolCallBudget(version), draft, maxModelCalls: (version.runtimeConfig as any).nodes?.length ?? 1,
           ...(delivery?.streamOutput ? { streamOutput: true } : {}), ...(delivery?.presentation ? { presentation: delivery.presentation } : {}) },
       } });
+      if (this.timer && !this.stopping) {
+        this.cursor = undefined;
+        setImmediate(() => {
+          this.tick().catch(() => this.logger.warn({ event: 'configured_queue_immediate_wakeup_failed' }));
+        });
+      }
       return { id: run.id, status: run.status, reused: false };
     } catch (error: any) {
       if (error.code !== 'P2002') throw error;

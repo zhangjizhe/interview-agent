@@ -39,8 +39,11 @@ async function ask(question,retry=false){
  setBusy(true);
  if(!retry)addMessage('user',question);
  const controller=new AbortController();aborter=controller;
- const timeout=setTimeout(()=>controller.abort('timeout'),65000),current=addMessage('assistant','');
- let full='',done=false,admission;const stageLog=[];state.textContent='正在连接助手…';
+ const timeout=setTimeout(()=>controller.abort('timeout'),70000),current=addMessage('assistant','');
+ let full='',shown=0,typer=null,done=false,admission;const stageLog=[];state.textContent='正在连接助手…';
+ const stopTyper=()=>{if(typer){clearInterval(typer);typer=null}};
+ const pumpTyper=()=>{if(typer)return;typer=setInterval(()=>{if(shown>=full.length){stopTyper();return}const step=Math.max(2,Math.ceil((full.length-shown)/14));shown=Math.min(full.length,shown+step);current.p.textContent=full.slice(0,shown);scrollFeed()},22)};
+ const drainTyper=()=>new Promise(resolve=>{if(shown>=full.length){stopTyper();current.p.textContent=full;resolve();return}stopTyper();const fast=setInterval(()=>{if(shown>=full.length||controller.signal.aborted){clearInterval(fast);current.p.textContent=full;scrollFeed();resolve();return}const step=Math.max(6,Math.ceil((full.length-shown)/10));shown=Math.min(full.length,shown+step);current.p.textContent=full.slice(0,shown);scrollFeed()},18)});
  const renderSteps=(finished=false)=>{if(!current.steps||!stageLog.length)return;current.steps.hidden=false;if(finished){current.steps.innerHTML=`<details><summary style="cursor:pointer;user-select:none">已完成 ${stageLog.length} 步检索与推理</summary><div style="padding-left:8px;margin-top:4px">${stageLog.map(s=>'✓ '+escapeHTML(s)).join('<br>')}</div></details>`}else{current.steps.innerHTML=stageLog.map((s,i)=>(i===stageLog.length-1&&!full?'⟳ ':'✓ ')+escapeHTML(s)).join('<br>')}};
  try{
   admission=await admissionFor(question);saveChatSnapshot(question);input.value='';
@@ -50,23 +53,25 @@ async function ask(question,retry=false){
   for await(const e of readSSE(res.body)){
    const d=JSON.parse(e.data);
    if(e.event==='status'){state.textContent=d.text;if(d.text&&!stageLog.includes(d.text)){stageLog.push(d.text);renderSteps(false)}}
-   if(e.event==='delta'){full+=d.text||'';if(full.length>22000)throw Error('回答过长。');renderSteps(false);current.p.textContent=full;scrollFeed()}
+   if(e.event==='delta'){full+=d.text||'';if(full.length>22000)throw Error('回答过长。');renderSteps(false);pumpTyper()}
    if(e.event==='error'){const error=Error(d.message||'回答中断。');error.terminal=d.terminal===true;throw error}
-   if(e.event==='sources'){showSources(current.m,d.items);scrollFeed()}
+   if(e.event==='sources'){showSources(current.m,d.items);if(!full&&!stageLog.includes('已命中公开项目与履历资料，等待模型推理核验…')){stageLog.push('已命中公开项目与履历资料，等待模型推理核验…');renderSteps(false)}scrollFeed()}
    if(e.event==='done')done=true;
   }
   if(!done||!full.trim())throw Error('连接中断，回答可能不完整。');
+  await drainTyper();
   renderSteps(true);
   if(admission.stored)sessionStorage.removeItem(ADMISSION_KEY);
   history.push({role:'user',content:question},{role:'assistant',content:full.slice(0,2500)});history=history.slice(-8);saveChatSnapshot('');
   state.textContent=health?.agentMode==='direct'?'回答完成 · 请核对来源':'回答完成 · 可继续追问，也可查看来源';
  }catch(e){
+  stopTyper();if(full)current.p.textContent=full;
   if(!full)current.p.remove();const p=document.createElement('p');p.className='chat-error';
   const lab=health?.agentMode!=='direct';
   p.textContent=controller.signal.aborted?(lab?'已停止等待；服务端运行可能仍在继续，不代表取消或退款。':(controller.signal.reason==='timeout'?'响应超时，已停止。':'已停止生成。')):e.message;
   current.m.append(p);if(e.terminal===true&&admission?.stored){try{sessionStorage.removeItem(ADMISSION_KEY);saveChatSnapshot('')}catch{}}else{const b=document.createElement('button');b.className='chat-retry';b.textContent=lab?'继续确认原请求':'重新尝试';b.onclick=()=>{current.m.remove();ask(question,true)};current.m.append(b);}
   input.value=question;state.textContent='回答未完成，未加入对话上下文';scrollFeed();
- }finally{clearTimeout(timeout);setBusy(false);if(aborter===controller)aborter=null;input.focus()}
+ }finally{stopTyper();clearTimeout(timeout);setBusy(false);if(aborter===controller)aborter=null;input.focus()}
 }
 try{const saved=JSON.parse(sessionStorage.getItem(HISTORY_KEY)||'null');if(saved&&Array.isArray(saved.history)){history=saved.history.filter(item=>(item?.role==='user'||item?.role==='assistant')&&typeof item?.content==='string').slice(-8);for(const item of history)addMessage(item.role,item.content)}const pendingAdm=JSON.parse(sessionStorage.getItem(ADMISSION_KEY)||'null');if(saved?.pendingQuestion&&pendingAdm?.requestKey){addMessage('user',saved.pendingQuestion);const box=addMessage('assistant','');box.p.remove();const tip=document.createElement('p');tip.className='chat-error';tip.textContent='检测到刷新前上一轮回答尚未同步完成。';const btn=document.createElement('button');btn.className='chat-retry';btn.textContent='继续同步上一轮回复';btn.onclick=()=>{box.m.remove();ask(saved.pendingQuestion,true)};box.m.append(tip,btn);state.textContent='已恢复历史对话 · 可一键继续同步未完成回复'}else if(history.length){state.textContent='已恢复本页历史对话'}}catch{}
 $('chat-form').onsubmit=e=>{e.preventDefault();if(busy){aborter?.abort();return}ask(input.value.trim())};input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!busy)ask(input.value.trim())}};document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>ask(b.dataset.prompt));

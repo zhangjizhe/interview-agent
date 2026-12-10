@@ -53,9 +53,15 @@ export class PortfolioAssistantController {
     };
     try {
       await emit('meta', { contractVersion: 'portfolio-assistant/stream-v1' });
+      const candidateSources = 'candidateSources' in result && Array.isArray((result as any).candidateSources)
+        ? (result as any).candidateSources
+        : null;
+      if (candidateSources && candidateSources.length > 0) {
+        await emit('sources', { items: candidateSources.map((s: any) => ({ title: s.title, url: s.href })) });
+      }
       const ticket = 'ticket' in result ? result.ticket : undefined;
       if (!ticket) throw new Error('Missing public ticket');
-      const deadline = Date.now() + 45000;
+      const deadline = Date.now() + 55000;
       while (!isClosed() && Date.now() < deadline) {
         const state = await this.assistant.answer(ticket);
         if (state.status === 'COMPLETED') {
